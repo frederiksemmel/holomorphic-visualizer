@@ -268,3 +268,24 @@ Both print the store path. The binary is `<path>/bin/conformal-visualizer`.
     * hold `x` or the "Hold to show source" button to peek at the source grid
     * the control window has sliders for everything, with these shortcuts
       written underneath
+
+## Prior art
+
+This builds on a long line of complex-function viewers:
+
+* [David Bau's Conformal Map Viewer](http://davidbau.com/conformal/) (2013),
+  the original interactive conformal map viewer
+  ([source](https://github.com/davidbau/conformal),
+  [blog post](https://davidbau.com/archives/2013/02/10/conformal_map_viewer.html)).
+* [cplot](https://person594.github.io/cplot/) by person594, a WebGL take on
+  Bau's viewer ([source](https://github.com/person594/cplot)).
+* [SimplyComplex](https://wqferr.github.io/SimplyComplex/) by wqferr
+  ([source](https://github.com/wqferr/SimplyComplex)).
+* [Conformal-Maps](https://github.com/zolabar/Conformal-Maps) by zolabar,
+  interactive conformal maps in Jupyter.
+* [Terence Tao's complex function applet](https://www.math.ucla.edu/~tao/java/Complex.html)
+  (UCLA), a guided tour of maps starting from the identity.
+* [complex fun](https://faculty.fiu.edu/~theobald/complex_fun/) by Theobald (FIU).
+* [Domain coloring](https://en.wikipedia.org/wiki/Domain_coloring), and Ricky
+  Reusser's notebook on
+  [adaptive contouring in fragment shaders](https://rreusser.github.io/notebooks/adaptive-contouring-in-fragment-shaders).
