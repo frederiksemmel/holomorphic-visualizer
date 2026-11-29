@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="web/icons/icon-512.png" width="128" alt="The logo: a grid bent by z³">
+</p>
+
 # Conformal Map Visualizer
 
 **[Open it in your browser →](https://frederiksemmel.github.io/holomorphic-visualizer/)**
