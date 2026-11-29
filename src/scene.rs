@@ -83,6 +83,11 @@ pub struct Scene {
     /// How far along the homotopy, from its start (0) to its end (1). `None`
     /// while the animation plays.
     pub homotopy: Option<f64>,
+    /// The source grid on the left and its image on the right.
+    pub split: bool,
+    /// The left side's position and zoom, like `position` and
+    /// `pixels_per_unit` are the right side's. `None` frames the grid.
+    pub source_view: Option<([f64; 2], f64)>,
 }
 
 impl Scene {
@@ -101,6 +106,8 @@ impl Scene {
             stages: None,
             path: Path::Straight,
             homotopy: None,
+            split: false,
+            source_view: None,
         }
     }
 
@@ -130,6 +137,12 @@ impl Scene {
             base.coloring.label().to_ascii_lowercase(),
         );
         add("view", self.view(), base.view());
+        if self.split {
+            fields.push("split=1".to_owned());
+            if let Some((position, pixels_per_unit)) = self.source_view {
+                fields.push(format!("sview={}", view_text(position, pixels_per_unit)));
+            }
+        }
         match self.stages {
             Some((first, last)) if first == last => fields.push(format!("stages={first}")),
             Some((first, last)) => fields.push(format!("stages={first}-{last}")),
@@ -202,6 +215,12 @@ impl Scene {
                         _ => {}
                     }
                 }
+                "split" => scene.split = value != "0",
+                "sview" => {
+                    if let Some([x, y, pixels_per_unit]) = numbers(&value) {
+                        scene.source_view = Some(([x, y], pixels_per_unit));
+                    }
+                }
                 "t" => {
                     if let Some([t]) = numbers(&value) {
                         scene.homotopy = Some(t.clamp(0.0, 1.0));
@@ -213,22 +232,26 @@ impl Scene {
         scene
     }
 
-    /// Position and zoom, precise to a fraction of a screen point.
     fn view(&self) -> String {
-        let decimals = (self.pixels_per_unit.max(1.0).log10().ceil() as usize + 1).max(2);
-        // Far from 1 it takes every digit, in a form that keeps them short.
-        let zoom = if (0.01..1e6).contains(&self.pixels_per_unit) {
-            let decimals = (2.0 - self.pixels_per_unit.log10().ceil()).max(1.0) as usize;
-            number(self.pixels_per_unit, decimals)
-        } else {
-            format!("{:e}", self.pixels_per_unit)
-        };
-        format!(
-            "{},{},{zoom}",
-            number(self.position[0], decimals),
-            number(self.position[1], decimals),
-        )
+        view_text(self.position, self.pixels_per_unit)
     }
+}
+
+/// Position and zoom, precise to a fraction of a screen point.
+fn view_text(position: [f64; 2], pixels_per_unit: f64) -> String {
+    let decimals = (pixels_per_unit.max(1.0).log10().ceil() as usize + 1).max(2);
+    // Far from 1 it takes every digit, in a form that keeps them short.
+    let zoom = if (0.01..1e6).contains(&pixels_per_unit) {
+        let decimals = (2.0 - pixels_per_unit.log10().ceil()).max(1.0) as usize;
+        number(pixels_per_unit, decimals)
+    } else {
+        format!("{pixels_per_unit:e}")
+    };
+    format!(
+        "{},{},{zoom}",
+        number(position[0], decimals),
+        number(position[1], decimals),
+    )
 }
 
 /// `x` with up to `decimals` decimals, without trailing zeros.
@@ -338,11 +361,21 @@ mod tests {
             pixels_per_unit: 600.0,
             stages: Some((3, 3)),
             homotopy: Some(0.5),
+            split: true,
+            source_view: Some(([-0.5, 0.25], 300.0)),
             ..Scene::example(4)
         };
         let fragment = scene.to_fragment();
         assert!(!fragment.contains(['(', ')', ' ', '^']), "{fragment}");
         assert_eq!(Scene::from_fragment(&format!("#{fragment}")), scene);
+    }
+
+    #[test]
+    fn a_split_view_says_so_only_when_on() {
+        assert!(!Scene::example(1).to_fragment().contains("split"));
+        let scene = Scene::from_fragment("split=1");
+        assert!(scene.split && scene.source_view.is_none());
+        assert_eq!(scene.to_fragment(), "split=1");
     }
 
     #[test]
