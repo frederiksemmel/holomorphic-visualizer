@@ -298,6 +298,23 @@ I'd also like more ways to look at a homotopy than playing it: drawing the
 path each grid point takes, coloring the grid by how fast it moves, or
 stacking the frames into a surface with t as height.
 
+**The Riemann sphere.** Wrap the plane onto a sphere by stereographic
+projection, so that infinity is a point like any other, and draw the maps
+there. Many of them should look better on the sphere, and Möbius
+transformations should look natural: each one is a motion of the sphere,
+seen through the projection. z ↦ 1/z, for one, turns the sphere half a turn
+about the real axis, swapping 0 and ∞. Arnold and Rogness show this in
+[Möbius Transformations Revealed](https://www-users.cse.umn.edu/~arnold/moebius/),
+and I'd like to be able to play with it: drag the sphere and watch the plane
+follow. Poles would be points where the grid passes through ∞ rather than
+running off the screen.
+
+**Domain and image side by side.** A split view with the source grid on one
+side and its image on the other, so you can see where things come from
+without holding `x`. The cursor would be in both: pointing at z on the left
+marks f(z) on the right, and pointing at w on the right marks the points
+that land on it on the left.
+
 ## Prior art
 
 This builds on a long line of complex-function viewers:
