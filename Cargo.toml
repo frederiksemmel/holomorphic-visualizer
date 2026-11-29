@@ -3,6 +3,7 @@ name = "conformal-visualizer"
 version = "0.2.0"
 authors = ["Frederik Semmel <frederiksemmel@gmail.com>"]
 edition = "2024"
+license = "MIT OR Apache-2.0"
 
 [[bin]]
 name = "conformal-visualizer"
