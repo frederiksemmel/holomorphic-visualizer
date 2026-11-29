@@ -273,6 +273,31 @@ Both print the store path. The binary is `<path>/bin/conformal-visualizer`.
     * the control window has sliders for everything, with these shortcuts
       written underneath
 
+## What I would love to explore next
+
+**More homotopies, and better ones.** For now a homotopy is a weighted sum
+of the stages, with weights that add up to 1: from g to f it is
+(1 − t) g + t f. Every frame on the way is holomorphic, but nothing more is
+asked of it. Its derivative (1 − t) g′ + t f′ can pass through 0, and there
+the grid folds over for a moment, even when neither end folds.
+
+I'd like to find homotopies between two functions that are special in a way
+you can see, where the visual property is a mathematical one. For example:
+
+* one that distorts the plane as little as possible on the way;
+* one that keeps the change of scale as even as possible, so each point
+  stretches at a steady rate from start to finish. Blending log f′ instead of
+  f does exactly this: log |f′| then changes linearly in t at every point, and
+  the map is the integral of the blended derivative. The derivative is then
+  g′^(1 − t) f′^t, which is never 0 where g′ and f′ aren't, so the grid
+  doesn't fold on the way either;
+* one that stays in a family: from one Möbius map to another through Möbius
+  maps only, so circles stay circles the whole way.
+
+I'd also like more ways to look at a homotopy than playing it: drawing the
+path each grid point takes, coloring the grid by how fast it moves, or
+stacking the frames into a surface with t as height.
+
 ## Prior art
 
 This builds on a long line of complex-function viewers:
