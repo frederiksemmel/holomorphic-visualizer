@@ -1,16 +1,17 @@
 //! Draws the app icon: what a shared link shows, without the window around it,
-//! as white lines on black. See web/icons/render.sh.
+//! on black. See web/icons/render.sh.
 //!
 //!     cargo run --example icon -- <out.png> <size> <line width> <fill> <fragment>
 //!
 //! The picture is a square of 512 screen points, and the line width is in those
 //! (the app draws 1.5). The image is centred, and scaled until its longer side
 //! takes up the fraction `fill` of the picture. The geometry follows `vertex` in
-//! src/grid.wgsl.
+//! src/grid.wgsl, and the colors its `line_color`: the link's White or Phase
+//! (the app's default); the other colorings aren't drawn here.
 
-use std::{env, fs::File, io::BufWriter};
+use std::{env, f64::consts::TAU, fs::File, io::BufWriter};
 
-use conformal_visualizer::{GridLayout, expr, scene::Scene};
+use conformal_visualizer::{GridLayout, expr, scene::{Coloring, Scene}};
 use num::Complex;
 
 /// Points across the picture.
@@ -23,6 +24,30 @@ const MAX_DENSITY: f64 = 2048.0;
 
 fn dot(u: Complex<f64>, v: Complex<f64>) -> f64 {
     u.re * v.re + u.im * v.im
+}
+
+/// An sRGB value in linear light.
+fn decode(srgb: f32) -> f32 {
+    if srgb <= 0.040_45 {
+        srgb / 12.92
+    } else {
+        ((srgb + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// The color of a line through the source point z, in linear light: `line_color`
+/// in src/grid.wgsl.
+fn line_color(coloring: Coloring, z: Complex<f64>) -> [f32; 3] {
+    match coloring {
+        Coloring::White => [1.0; 3],
+        // `cyclic(atan2(z.y, z.x) / TAU)`
+        Coloring::Phase => {
+            let t = z.arg() / TAU;
+            [0.0, 1.0 / 3.0, 2.0 / 3.0]
+                .map(|shift| decode((0.5 + 0.5 * (TAU * (t + shift)).cos()) as f32))
+        }
+        other => panic!("the icon renderer draws White and Phase, not {}", other.label()),
+    }
 }
 
 /// A value in linear light as an sRGB byte.
@@ -64,7 +89,8 @@ fn main() {
 
     let n = size * SAMPLES;
     let samples_per_point = n as f64 / WINDOW;
-    let mut covered = vec![false; n * n];
+    // The color of the line on each sample, in linear light; black where none.
+    let mut covered = vec![[0.0f32; 3]; n * n];
     let half = line_width / 2.0;
 
     for i in 0..layout.segment_count() {
@@ -85,6 +111,10 @@ fn main() {
             continue;
         }
 
+        // The shader colors each end and blends between them; segments are
+        // short enough that the middle's color does.
+        let color = line_color(scene.coloring, (start + finish) / 2.0);
+
         // The screen point (0, 0) is the middle of the picture, y up.
         let range = |low: f64, high: f64| {
             let to_sample = |v: f64| (v + WINDOW / 2.0) * samples_per_point;
@@ -102,7 +132,7 @@ fn main() {
                     0.0
                 };
                 if (to - chord_vec * t).norm_sqr() <= half * half {
-                    covered[(n - 1 - row) * n + column] = true;
+                    covered[(n - 1 - row) * n + column] = color;
                 }
             }
         }
@@ -112,15 +142,15 @@ fn main() {
     let mut pixels = Vec::with_capacity(size * size * 3);
     for row in 0..size {
         for column in 0..size {
-            let hits = (0..SAMPLES * SAMPLES)
-                .filter(|k| {
-                    covered[(row * SAMPLES + k / SAMPLES) * n
-                        + column * SAMPLES
-                        + k % SAMPLES]
-                })
-                .count();
-            let value = encode(hits as f32 / (SAMPLES * SAMPLES) as f32);
-            pixels.extend([value; 3]);
+            let mut sum = [0.0f32; 3];
+            for k in 0..SAMPLES * SAMPLES {
+                let sample =
+                    covered[(row * SAMPLES + k / SAMPLES) * n + column * SAMPLES + k % SAMPLES];
+                for (total, value) in sum.iter_mut().zip(sample) {
+                    *total += value;
+                }
+            }
+            pixels.extend(sum.map(|total| encode(total / (SAMPLES * SAMPLES) as f32)));
         }
     }
 
