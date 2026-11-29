@@ -245,8 +245,11 @@ impl Recording {
                 "-pix_fmt", "yuv420p", "-movflags", "+faststart"],
             "webm" => &["-vf", even, "-c:v", "libvpx-vp9", "-crf", "24", "-b:v", "0",
                 "-pix_fmt", "yuv420p"],
-            // One palette for the whole clip, from the colors that change.
-            _ => &["-vf", "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a"],
+            // One palette of 64 colors for the whole clip, from the ones that
+            // change, without dithering, and only what changed redrawn: thin
+            // colored lines on black stay crisp, and the file stays small.
+            _ => &["-vf", "split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];\
+                [b][p]paletteuse=dither=none:diff_mode=rectangle"],
         };
         let status = std::process::Command::new("ffmpeg")
             .args(["-y", "-loglevel", "error", "-framerate", &self.fps.to_string(), "-i"])
