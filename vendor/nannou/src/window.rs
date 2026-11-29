@@ -394,6 +394,11 @@ where
         // Remember the window so it can be read back before the deferred spawn is applied.
         let window_for_cache = window.clone();
         let half_z_range = default_camera_half_z_range(&window_for_cache);
+        let headless = app.is_headless();
+        let size = UVec2::new(
+            window_for_cache.resolution.physical_width(),
+            window_for_cache.resolution.physical_height(),
+        );
 
         // On wasm we reuse the existing primary window (created up-front so the renderer has a
         // canvas) rather than spawning a new one.
@@ -462,6 +467,29 @@ where
                     ));
                     if hdr {
                         camera.insert(Hdr);
+                    }
+                    if headless {
+                        let camera = camera.id();
+                        commands.queue(move |world: &mut World| {
+                            let mut image = Image::new_target_texture(
+                                size.x.max(1),
+                                size.y.max(1),
+                                bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+                                None,
+                            );
+                            // Screenshots copy out of it.
+                            image.texture_descriptor.usage |=
+                                bevy::render::render_resource::TextureUsages::COPY_SRC;
+                            let image = world.resource_mut::<Assets<Image>>().add(image);
+                            world.entity_mut(camera).insert((
+                                RenderTarget::Image(image.clone().into()),
+                                nannou_draw::render::DrawsFor(window_entity),
+                                HeadlessTarget {
+                                    window: window_entity,
+                                    image,
+                                },
+                            ));
+                        });
                     }
                 }
             }
@@ -659,6 +687,25 @@ impl<M> fmt::Debug for View<M> {
     }
 }
 
+/// On a window's default camera in a headless app (see [`crate::app::Builder::headless`]),
+/// which draws into `image` instead of the window, since there is none to draw into.
+#[derive(Component, Clone, Debug)]
+pub(crate) struct HeadlessTarget {
+    pub(crate) window: Entity,
+    pub(crate) image: Handle<Image>,
+}
+
+impl HeadlessTarget {
+    /// The window a camera draws for: the one it targets, or the one it stands in for.
+    pub(crate) fn window_of(target: &RenderTarget, headless: Option<&Self>) -> Option<Entity> {
+        match (target, headless) {
+            (_, Some(headless)) => Some(headless.window),
+            (RenderTarget::Window(WindowRef::Entity(entity)), None) => Some(*entity),
+            _ => None,
+        }
+    }
+}
+
 /// Marks the default camera spawned for a window when none was provided via the window
 /// builder. Nannou manages this camera's orthographic projection to match its window.
 #[derive(Component)]
@@ -674,18 +721,23 @@ fn default_camera_half_z_range(window: &bevy::window::Window) -> f32 {
 /// 3D draw content up to the size of the window renders without near/far clipping while
 /// depth precision stays proportionate to the scene.
 pub(crate) fn update_default_camera_z_range(
-    mut cameras: Query<(&mut Projection, &RenderTarget), With<WindowDefaultCamera>>,
+    mut cameras: Query<
+        (&mut Projection, &RenderTarget, Option<&HeadlessTarget>),
+        With<WindowDefaultCamera>,
+    >,
     windows: Query<&bevy::window::Window>,
     primary_window: Query<Entity, With<PrimaryWindow>>,
 ) {
-    for (mut projection, target) in cameras.iter_mut() {
-        let window = match target {
-            RenderTarget::Window(WindowRef::Entity(entity)) => *entity,
-            RenderTarget::Window(WindowRef::Primary) => match primary_window.single() {
+    for (mut projection, target, headless) in cameras.iter_mut() {
+        let window = match (target, headless) {
+            (RenderTarget::Window(WindowRef::Primary), None) => match primary_window.single() {
                 Ok(entity) => entity,
                 Err(_) => continue,
             },
-            _ => continue,
+            _ => match HeadlessTarget::window_of(target, headless) {
+                Some(entity) => entity,
+                None => continue,
+            },
         };
         let Ok(window) = windows.get(window) else {
             continue;

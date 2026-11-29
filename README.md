@@ -50,6 +50,42 @@ opens the same way: `cargo run --release -- '#ex=escher&color=source'`. Its
 It's developed on Linux; Bevy supports macOS and Windows too, but I haven't
 tried those.
 
+## Recording clips and stills
+
+The desktop app also records: give it `--record` and a few links as
+keyframes, and it renders them to a clip, a GIF or a still. It needs no
+display or window, so it runs on a server and is easy to script, by hand or
+by an agent:
+
+```sh
+cargo run --release -- --record escher.mp4 \
+  '0:#ex=escher&grid=-80,-1,-3,3.25&view=0,0,220' \
+  '4:#ex=escher&grid=-80,-1,-3,3.25&t=1&view=0,0,220' \
+  '14:#ex=escher&grid=-80,-1,-3,3.25&t=1&view=0,0,2.2e11'
+```
+
+That bends the grid into Escher's spiral, then zooms into its centre for ten
+seconds. A keyframe is `SECONDS:LINK`, where the link is any link the app or
+the browser version copies, or just its `#…` part; set up a view in the
+browser, copy its link, and paste it in. Between two keyframes the zoom
+changes by the same factor every second, and the parameter, the grid, the
+position, the resolution and the homotopy `t` change steadily. The formula,
+the coloring and the stages keep the earlier keyframe's until the next one. A
+keyframe without `t=` plays the bend the app plays when it opens.
+
+The output's extension picks what you get: `.mp4`, `.webm` or `.gif` for a clip
+(encoded with [ffmpeg](https://ffmpeg.org), which `devenv shell` provides),
+`.png` for a still, and anything else for a folder of numbered PNG frames. A
+still of a lone keyframe without `t=` shows the image of the grid:
+
+```sh
+cargo run --release -- --record mobius.png --size 1200x800 '#ex=mobius'
+```
+
+Options: `--size WxH` (default 1920x1080), `--fps N` (default 60; GIFs look
+smoother at 25 or 30), `--duration SECONDS` (default: the last keyframe's
+time) and `--ui` to show the control window.
+
 ## Examples
 
 Pick one from the **Example** menu in the control window, or press `e` to step

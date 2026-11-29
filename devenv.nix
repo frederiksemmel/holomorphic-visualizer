@@ -75,6 +75,8 @@ in
     cargo-edit
     pkg-config
     fontconfig.dev
+    # Encodes recordings into clips (`--record clip.mp4`, see README).
+    ffmpeg
     # Browser build: web/build.sh (lld links wasm32)
     lld
     wasm-bindgen-cli

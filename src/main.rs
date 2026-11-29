@@ -7,6 +7,7 @@ use conformal_visualizer::examples::EXAMPLES;
 use conformal_visualizer::expr::{self, Function, Homotopy, ParseError};
 use conformal_visualizer::scene::{Coloring, DEFAULT_PIXELS_PER_UNIT, DEFAULT_RESOLUTION, Scene};
 use conformal_visualizer::patch::Patch;
+use conformal_visualizer::record::{self, Recording};
 use conformal_visualizer::route::{Mix, Path, Route};
 use conformal_visualizer::{COMPLEX_WGSL, GridLayout, clip_to_view, morph, readout};
 use nannou::prelude::render::ShaderModel;
@@ -130,12 +131,58 @@ const WEB_URL: &str = "https://frederiksemmel.github.io/holomorphic-visualizer/"
 
 const GRID_SHADER: Handle<Shader> = uuid_handle!("b69f3f88-de67-4239-b652-1b805606f44f");
 
+/// Frames to render before the first one is saved, and again after the
+/// formula changes: the fonts load and the grid shader compiles meanwhile.
+const SETTLE_FRAMES: u32 = 20;
+
+/// The recording asked for on the command line, if any (see `record`).
+static RECORDING: std::sync::OnceLock<Recording> = std::sync::OnceLock::new();
+
 fn main() {
-    nannou::app(model)
-        .add_plugin(GridShaderPlugin)
+    let recording = match Recording::from_args(&std::env::args().collect::<Vec<_>>()) {
+        Ok(recording) => recording,
+        Err(error) => {
+            eprintln!("{error}\n\n{}", record::USAGE);
+            std::process::exit(2);
+        }
+    };
+    let app = nannou::app(model);
+    // Recording, it draws without a display, into images saved as frames.
+    let app = match recording {
+        Some(recording) => {
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Err(error) = recording.prepare() {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+            RECORDING.get_or_init(|| recording);
+            // Bevy logs every saved frame; the progress line says enough.
+            if std::env::var_os("RUST_LOG").is_none() {
+                // SAFETY: nothing else runs yet that could read the environment.
+                unsafe {
+                    std::env::set_var("RUST_LOG", "info,bevy_render::view::window::screenshot=warn")
+                };
+            }
+            app.headless()
+        }
+        None => app,
+    };
+    app.add_plugin(GridShaderPlugin)
         .shader_model::<GridShader>()
         .update(update)
         .run();
+
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(recording) = RECORDING.get() {
+        eprintln!();
+        match recording.finish() {
+            Ok(()) => eprintln!("wrote {}", recording.output.path().display()),
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+    }
 }
 
 struct GridShaderPlugin;
@@ -390,6 +437,19 @@ struct Model {
     /// The grid point of the last `Patch`. The next one is usually right next
     /// to it, which spares the search through the whole grid.
     patch_seed: Option<Complex<f64>>,
+    /// Progress through the recording, if there is one.
+    recorder: Recorder,
+}
+
+/// How far a recording has got (see `capture`).
+#[derive(Debug)]
+struct Recorder {
+    /// The frame showing, and the next one to save.
+    frame: usize,
+    /// Frames to wait before saving the next.
+    settle: u32,
+    /// Frames since the last one was asked for, while its file is written.
+    after: u32,
 }
 
 impl Model {
@@ -657,7 +717,37 @@ impl Model {
     /// Shows what a link carries, within the limits the controls have.
     fn set_scene(&mut self, scene: Scene) {
         self.example = scene.example;
-        self.set_formula(scene.formula);
+        self.set_formula(scene.formula.clone());
+        self.set_view(&scene);
+        (self.homotopy, self.morph) = match scene.homotopy {
+            Some(homotopy) => (homotopy, Morph::Off),
+            None => (0.0, Morph::Starting(0.0)),
+        };
+    }
+
+    /// Shows `scene` at `homotopy`, as a frame of a recording `time` seconds
+    /// in. Returns whether the formula changed, so the grid shader will.
+    fn show_recorded(&mut self, scene: Scene, homotopy: record::Homotopy, time: f64) -> bool {
+        self.example = scene.example;
+        let changed = scene.formula != self.formula;
+        if changed {
+            self.set_formula(scene.formula.clone());
+        } else {
+            self.route = Route::all(self.count(), self.route.path);
+        }
+        self.set_view(&scene);
+        self.morph = Morph::Off;
+        self.homotopy = match homotopy {
+            record::Homotopy::At(t) => t.clamp(0.0, 1.0),
+            record::Homotopy::Playing { since } => {
+                morph::blend((time - since).max(0.0), self.route.sections())
+            }
+        };
+        changed
+    }
+
+    /// Takes the grid, parameter, view and stages from `scene`.
+    fn set_view(&mut self, scene: &Scene) {
         [self.x_min, self.x_max, self.y_min, self.y_max] =
             scene.grid.map(|edge| edge.clamp(-DOMAIN_LIMIT, DOMAIN_LIMIT));
         self.parameter = scene.parameter;
@@ -676,10 +766,6 @@ impl Model {
         {
             (self.route.first, self.route.last) = (first, last);
         }
-        (self.homotopy, self.morph) = match scene.homotopy {
-            Some(homotopy) => (homotopy, Morph::Off),
-            None => (0.0, Morph::Starting(0.0)),
-        };
     }
 
     /// Starts the animation from the current homotopy, or stops it where it is.
@@ -868,7 +954,10 @@ fn model(app: &App) -> Model {
         .title("Conformal Map Visualizer");
     // On the web the page's CSS sizes the canvas to the viewport.
     #[cfg(not(target_arch = "wasm32"))]
-    let window = window.size(1200, 800);
+    let window = match RECORDING.get() {
+        Some(recording) => window.size(recording.width, recording.height),
+        None => window.size(1200, 800),
+    };
     let window = window
         .view(view)
         .key_pressed(key_pressed)
@@ -878,7 +967,9 @@ fn model(app: &App) -> Model {
     // Only redraw on input, unless something moves (see `set_update_mode`).
     app.set_update_mode(UpdateMode::wait());
 
-    new_model(window, link::fragment())
+    // Recording, the keyframes say what shows (see `show_frame`).
+    let fragment = if RECORDING.get().is_some() { String::new() } else { link::fragment() };
+    new_model(window, fragment)
 }
 
 /// The state at the start, showing the scene in `fragment`.
@@ -932,6 +1023,11 @@ fn new_model(window: Entity, fragment: String) -> Model {
         panel_open: None,
         slider_held: false,
         patch_seed: None,
+        recorder: Recorder {
+            frame: 0,
+            settle: SETTLE_FRAMES,
+            after: 0,
+        },
     };
     model.set_scene(Scene::from_fragment(&fragment));
     model
@@ -983,6 +1079,9 @@ fn update(app: &App, model: &mut Model) {
     let ctx = app.egui_for_window(model.window);
     let window = app.window_rect();
     model.half_view = 0.5 * vec2(window.w(), window.h());
+    if let Some(recording) = RECORDING.get() {
+        show_frame(model, recording);
+    }
     // They take effect from the next frame on.
     let math_fonts = has_math_fonts(&ctx);
     if !math_fonts {
@@ -1016,7 +1115,11 @@ fn update(app: &App, model: &mut Model) {
         PANEL_FADE_SECONDS,
     );
     let opacity = egui::lerp(1.0..=HELD_PANEL_OPACITY, fade);
-    let panel = egui::Window::new("Conformal Map")
+    let show_panel = RECORDING.get().is_none_or(|recording| recording.ui);
+    let panel = if !show_panel {
+        None
+    } else {
+        egui::Window::new("Conformal Map")
         // egui remembers a window's size by id; closed it should shrink to the header.
         .id(egui::Id::new(("control window", open)))
         .title_bar(false)
@@ -1034,7 +1137,8 @@ fn update(app: &App, model: &mut Model) {
                 ui.separator();
                 controls(ui, model);
             }
-        });
+        })
+    };
     if let Some(panel) = panel {
         model.panel = panel.response.rect;
     }
@@ -1107,6 +1211,40 @@ fn update(app: &App, model: &mut Model) {
         axis_labels(&ctx, model);
         if let Hover::Shown(cursor) = hover {
             show_readout(&ctx, model, cursor);
+        }
+    }
+    if let Some(recording) = RECORDING.get() {
+        capture(app, model, recording);
+    }
+}
+
+/// Shows the recording's frame due now (see `capture`).
+fn show_frame(model: &mut Model, recording: &Recording) {
+    let frame = model.recorder.frame.min(recording.frames() - 1);
+    let time = recording.time_of(frame);
+    let (scene, homotopy) = recording.scene_at(time);
+    if model.show_recorded(scene, homotopy, time) {
+        model.recorder.settle = model.recorder.settle.max(SETTLE_FRAMES);
+    }
+}
+
+/// Saves the frame just drawn and moves on to the next, once things have
+/// settled. After the last it waits for its file and quits.
+fn capture(app: &App, model: &mut Model, recording: &Recording) {
+    let recorder = &mut model.recorder;
+    let frames = recording.frames();
+    if recorder.settle > 0 {
+        recorder.settle -= 1;
+    } else if recorder.frame < frames {
+        let path = recording.frames_dir().join(record::frame_name(recorder.frame));
+        app.main_window().save_screenshot(path);
+        recorder.frame += 1;
+        eprint!("\rframe {} of {frames}", recorder.frame);
+    } else if recording.frames_dir().join(record::frame_name(frames - 1)).exists() {
+        // The screenshot is saved a frame or two after it is asked for.
+        recorder.after += 1;
+        if recorder.after > 2 {
+            app.quit();
         }
     }
 }

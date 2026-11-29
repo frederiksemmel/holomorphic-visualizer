@@ -7,6 +7,7 @@ pub mod expr;
 pub mod morph;
 pub mod patch;
 pub mod readout;
+pub mod record;
 pub mod route;
 pub mod scene;
 
