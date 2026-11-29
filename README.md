@@ -7,7 +7,7 @@
 **[Open it in your browser →](https://frederiksemmel.github.io/holomorphic-visualizer/)**
 or [run it on your computer](#run-it-locally) as a desktop app.
 
-![A grid of the plane bending under exp(z) and back](web/preview.gif)
+![A grid bending under a Möbius transformation into a flower-shaped hole around its pole, and back](web/preview.gif)
 
 Type any complex function f(z) and watch it bend a grid of the plane, live on
 the GPU, in the spirit of 3Blue1Brown's animations. Slide from the identity to
@@ -82,22 +82,27 @@ still of a lone keyframe without `t=` shows the image of the grid:
 cargo run --release -- --record mobius.png --size 1200x800 '#ex=mobius'
 ```
 
-Options: `--size WxH` (default 1920x1080), `--fps N` (default 60; GIFs look
-smoother at 25 or 30), `--duration SECONDS` (default: the last keyframe's
-time) and `--ui` to show the control window.
+Options: `--size WxH` (default 1920x1080), `--fps N` (default 60),
+`--duration SECONDS` (default: the last keyframe's time) and `--ui` to show
+the control window. GIFs get 64 colors, which keeps the lines crisp; for a
+small file, keep them to about 400 pixels and 12 frames per second, as the ones
+below are.
 
 ## Examples
 
 Pick one from the **Example** menu in the control window, or press `e` to step
 through them. Each brings its own grid and parameter, and fills in its formula,
-which you can then edit (see [Usage](#usage)). The screenshots use the
+which you can then edit (see [Usage](#usage)). The animations use the
 default Phase coloring: every point keeps the hue of its angle arg z in
-the source grid, so you can see where each direction went.
+the source grid, so you can see where each direction went. They are made with
+the [recording mode](#recording-clips-and-stills) by `examples/readme-gifs.py`.
 
 A Möbius transformation, p · (1 − z)/(1 + z), maps lines and circles to lines
-and circles. Here it bends the unit square:
+and circles. Here, in the split view (source grid left, image right), a square
+slides onto its pole at −1. Its image grows, runs off to infinity, and comes
+back from the other side as everything outside four circular arcs:
 
-![Möbius transformation](examples/mobius.png)
+![A square sliding onto the pole of a Möbius transformation, in the split view](examples/mobius.gif)
 
 The coolest one is M. C. Escher's
 [Print Gallery](https://en.wikipedia.org/wiki/Print_Gallery_(M._C._Escher))
@@ -125,22 +130,23 @@ number of grid spacings at every resolution, so each circle meets up with
 another one. Escher's 256 is p = 256/e⁶ ≈ 0.635, where log 256 ≈ 5.545 and
 the circles miss each other.
 
-![Escher's Print Gallery map](examples/escher.png)
+![Escher's Print Gallery map](examples/escher.gif)
 
-Zoom in on the centre (`ctrl + scroll`) and the spiral keeps going:
+Zoom in on the centre (`ctrl + scroll`) and the spiral keeps going, as far in
+as the grid reaches (here from x = −80):
 
-![Escher's Print Gallery map, zoomed in](examples/escher-zoom.png)
+![Escher's Print Gallery map, zoomed in](examples/escher-zoom.gif)
 
 z³ applied to a tall rectangle just right of 0 (the Power example, z^p with
 p = 3) wraps the band around the origin:
 
-![z^3](examples/power.png)
+![z^3](examples/power.gif)
 
-The others: exp(p · z), p · sin z and the Joukowski map z + p / z.
+The others: exp(p · z), which wraps a tall strip around the origin; p · sin z,
+which lays the strip −π/2 ≤ Re z ≤ π/2 out as confocal ellipses and
+hyperbolas; and the Joukowski map z + p / z.
 
-![exp(z)](examples/exponential.png)
-![sin z](examples/sine.png)
-![Joukowski map](examples/joukowski.png)
+<img src="examples/exponential.gif" width="270" alt="exp(z)"> <img src="examples/sine.gif" width="270" alt="sin z"> <img src="examples/joukowski.gif" width="270" alt="Joukowski map">
 
 ## Development
 
