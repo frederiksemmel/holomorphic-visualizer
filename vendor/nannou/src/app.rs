@@ -114,7 +114,15 @@ pub struct Builder<M = (), E = WindowEvent> {
     /// setup is deferred until first needed so that `synchronous_pipeline_compilation`
     /// can be configured beforehand.
     plugins_initialized: bool,
+    /// Whether the app runs without a display. See [`Builder::headless`].
+    headless: bool,
 }
+
+/// Marks an app that runs without a display (see [`Builder::headless`]):
+/// its windows exist only as their size, and each window's camera draws into
+/// an image instead, which [`crate::window::Window::save_screenshot`] saves.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct Headless;
 
 /// A nannou `Sketch` builder.
 pub struct SketchBuilder<E = WindowEvent> {
@@ -250,6 +258,7 @@ where
             exit: None,
             synchronous_pipeline_compilation: true,
             plugins_initialized: false,
+            headless: false,
         }
     }
 }
@@ -270,9 +279,7 @@ where
             return;
         }
         self.plugins_initialized = true;
-        self.app
-            .add_plugins((
-                DefaultPlugins
+        let plugins = DefaultPlugins
                     .set(AssetPlugin {
                         unapproved_path_mode: UnapprovedPathMode::Allow,
                         ..default()
@@ -298,7 +305,21 @@ where
                     .set(bevy::render::RenderPlugin {
                         synchronous_pipeline_compilation: self.synchronous_pipeline_compilation,
                         ..default()
-                    }),
+                    });
+        // Without a display there is no event loop: Bevy's schedule runner
+        // drives the frames instead, as fast as they render.
+        let plugins = if self.headless {
+            self.app
+                .insert_resource(Headless)
+                .init_resource::<bevy::winit::WinitSettings>()
+                .add_plugins(bevy::app::ScheduleRunnerPlugin::run_loop(Duration::ZERO));
+            plugins.disable::<bevy::winit::WinitPlugin>()
+        } else {
+            plugins
+        };
+        self.app
+            .add_plugins((
+                plugins,
                 #[cfg(feature = "egui")]
                 egui_plugin(),
                 NannouPlugin,
@@ -327,6 +348,20 @@ where
              methods that configure the app"
         );
         self.synchronous_pipeline_compilation = synchronous;
+        self
+    }
+
+    /// Run without a display: no window opens, and each window's camera draws
+    /// into an image of the window's size instead, so that frames can be saved
+    /// with [`crate::window::Window::save_screenshot`] on a machine without a
+    /// screen. Input never arrives. Call this before any other builder method
+    /// that configures the underlying app.
+    pub fn headless(mut self) -> Self {
+        assert!(
+            !self.plugins_initialized,
+            "`headless` must be set before other builder methods that configure the app"
+        );
+        self.headless = true;
         self
     }
 

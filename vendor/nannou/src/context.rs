@@ -47,7 +47,7 @@ use bevy::{
     diagnostic::{DiagnosticsStore, FrameCount, FrameTimeDiagnosticsPlugin},
     ecs::system::{ParallelCommands, SystemParam},
     prelude::*,
-    window::{Monitor, PrimaryMonitor, PrimaryWindow, WindowRef},
+    window::{Monitor, PrimaryMonitor, PrimaryWindow},
     winit::{UpdateMode, WinitSettings},
 };
 use nannou_core::geom;
@@ -57,10 +57,11 @@ use std::cell::{Cell, RefCell};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
-use crate::app::{UpdateModeExt, find_project_path};
+use crate::app::{Headless, UpdateModeExt, find_project_path};
 use crate::camera::{CameraComponents, SetCamera};
 use crate::light::{LightComponents, SetLight};
 use crate::prelude::render::NannouCamera;
+use crate::window::HeadlessTarget;
 #[cfg(feature = "egui")]
 use bevy_egui::EguiContext;
 
@@ -85,11 +86,29 @@ pub struct App<'w, 's> {
     draws: Query<'w, 's, &'static Draw>,
     monitors: Query<'w, 's, (Entity, &'static Monitor)>,
     primary_monitor: Query<'w, 's, Entity, With<PrimaryMonitor>>,
-    camera_msaa: Query<'w, 's, (&'static RenderTarget, &'static Msaa), With<NannouCamera>>,
+    camera_msaa: Query<
+        'w,
+        's,
+        (
+            &'static RenderTarget,
+            &'static Msaa,
+            Option<&'static HeadlessTarget>,
+        ),
+        With<NannouCamera>,
+    >,
     // `bevy_egui` attaches the `EguiContext` to the camera, so we resolve the `NannouCamera`
     // rendering to a given window to find its context.
     #[cfg(feature = "egui")]
-    egui_cameras: Query<'w, 's, (Entity, &'static RenderTarget), With<NannouCamera>>,
+    egui_cameras: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static RenderTarget,
+            Option<&'static HeadlessTarget>,
+        ),
+        With<NannouCamera>,
+    >,
     #[cfg(feature = "egui")]
     egui_contexts: Query<'w, 's, &'static EguiContext>,
     asset_server: Res<'w, AssetServer>,
@@ -107,6 +126,10 @@ pub struct App<'w, 's> {
     // e.g. `app.new_window().build(); let r = app.window_rect();`. The `bool` records whether the
     // window was requested as primary, so `main_window` can resolve it before it spawns.
     pending_windows: Local<'s, RefCell<Vec<PendingWindow>>>,
+    // Present when the app runs without a display (see `Builder::headless`).
+    headless: Option<Res<'w, Headless>>,
+    // The images headless windows' cameras draw into.
+    headless_targets: Query<'w, 's, &'static HeadlessTarget>,
 }
 
 /// A window created this call but not yet spawned: `(entity, primary, component)`.
@@ -233,6 +256,11 @@ impl<'w, 's> App<'w, 's> {
     }
 
     /// The number of windows currently open (including any created this call but not yet spawned).
+    /// Whether the app runs without a display (see [`crate::app::Builder::headless`]).
+    pub fn is_headless(&self) -> bool {
+        self.headless.is_some()
+    }
+
     pub fn window_count(&self) -> usize {
         let query_count = self.windows.iter().count();
         let pending = self.pending_windows.borrow();
@@ -274,15 +302,11 @@ impl<'w, 's> App<'w, 's> {
     /// **Panics** if no camera renders to the given window.
     #[cfg(feature = "egui")]
     pub fn egui_for_window(&self, window: Entity) -> bevy_egui::egui::Context {
-        use bevy::window::WindowRef;
         let camera = self
             .egui_cameras
             .iter()
-            .find_map(|(camera, target)| match target {
-                RenderTarget::Window(WindowRef::Entity(entity)) if *entity == window => {
-                    Some(camera)
-                }
-                _ => None,
+            .find_map(|(camera, target, headless)| {
+                (HeadlessTarget::window_of(target, headless) == Some(window)).then_some(camera)
             })
             .expect("no camera found for window");
         self.egui_contexts
@@ -603,10 +627,13 @@ impl Window<'_, '_, '_> {
     /// Save a screenshot of the window to the given path once it has been rendered.
     pub fn save_screenshot<P: AsRef<Path> + Send + 'static>(&self, path: P) {
         let entity = self.entity;
+        // Headless, the window's camera draws into an image: save that.
+        let screenshot = match self.app.headless_targets.iter().find(|t| t.window == entity) {
+            Some(target) => Screenshot::image(target.image.clone()),
+            None => Screenshot::window(entity),
+        };
         self.app.command_scope(move |mut commands| {
-            commands
-                .spawn(Screenshot::window(entity))
-                .observe(save_to_disk(path));
+            commands.spawn(screenshot).observe(save_to_disk(path));
         });
     }
 
@@ -632,11 +659,9 @@ impl Window<'_, '_, '_> {
 
     /// The number of MSAA samples used by the camera rendering to this window.
     pub fn msaa_samples(&self) -> u32 {
-        for (render_target, msaa) in self.app.camera_msaa.iter() {
-            if let RenderTarget::Window(WindowRef::Entity(entity)) = render_target {
-                if *entity == self.entity {
-                    return msaa.samples();
-                }
+        for (render_target, msaa, headless) in self.app.camera_msaa.iter() {
+            if HeadlessTarget::window_of(render_target, headless) == Some(self.entity) {
+                return msaa.samples();
             }
         }
         // The camera may not be spawned yet (e.g. when queried from `model`, before the deferred

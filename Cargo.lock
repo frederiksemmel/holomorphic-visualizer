@@ -3735,8 +3735,6 @@ dependencies = [
 [[package]]
 name = "nannou_draw"
 version = "0.20.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0724cb959deabe5531d8f4f34f1c128bba778d72e1c8337b95421a12663e0b5f"
 dependencies = [
  "bevy",
  "bitflags 2.13.2",
