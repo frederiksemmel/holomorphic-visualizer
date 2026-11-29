@@ -5,6 +5,7 @@
 # Conformal Map Visualizer
 
 **[Open it in your browser →](https://frederiksemmel.github.io/holomorphic-visualizer/)**
+or [run it on your computer](#run-it-locally) as a desktop app.
 
 ![A grid of the plane bending under exp(z) and back](web/preview.gif)
 
@@ -22,7 +23,32 @@ sharing the link (there's also a **Copy link** button). For example:
 
 It needs WebGPU: Chrome or Edge, Safari 26+, or Firefox 141+ on Windows. On
 Linux, Chrome needs `chrome://flags/#enable-unsafe-webgpu`. Without it, run
-the [desktop app](#development).
+the [desktop app](#run-it-locally).
+
+## Run it locally
+
+The same visualizer runs as a desktop app, with no browser and no WebGPU
+needed. You need [Rust](https://rustup.rs). On Linux, also install the
+libraries Bevy builds against (see
+[Bevy's list](https://github.com/bevyengine/bevy/blob/main/docs/linux_dependencies.md))
+and fontconfig. Then:
+
+```sh
+git clone https://github.com/frederiksemmel/holomorphic-visualizer
+cd holomorphic-visualizer
+cargo run --release
+```
+
+The first build compiles Bevy, so it takes a few minutes. With
+[devenv](https://devenv.sh) or Nix you don't need to install anything by hand:
+`devenv shell` provides the toolchain and libraries (see
+[Development](#development)).
+
+The app takes a link, or just its `#…` part, so a view shared from the browser
+opens the same way: `cargo run --release -- '#ex=escher&color=source'`. Its
+**Copy link** button copies a link to the browser version.
+It's developed on Linux; Bevy supports macOS and Windows too, but I haven't
+tried those.
 
 ## Examples
 
@@ -94,10 +120,6 @@ cargo run --release   # run the visualizer
 cargo test            # unit tests (also: `devenv test`)
 ```
 
-The desktop app takes a link, or just its `#…` part, as its argument:
-`cargo run --release -- '#ex=escher&color=source'`. Its **Copy link** button
-copies a link to the browser version.
-
 Inside the shell, cargo is limited to 90% of the CPU cores (`CARGO_BUILD_JOBS`).
 
 ### Web
@@ -137,11 +159,10 @@ The axis numbers and the hover readout are set in two of
 The app is also exposed as a devenv output (built with crate2nix):
 
 ```sh
-devenv build outputs.conformal-visualizer      # build locally
-build-remote                                   # same, but only on remote builders (nixbuild.net)
+devenv build outputs.conformal-visualizer
 ```
 
-Both print the store path. The binary is `<path>/bin/conformal-visualizer`.
+It prints the store path. The binary is `<path>/bin/conformal-visualizer`.
 
 ## Usage
 * Type any function into the `f(z) =` field, for example `z^2 + p`,
