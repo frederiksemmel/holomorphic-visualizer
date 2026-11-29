@@ -329,6 +329,12 @@ It prints the store path. The binary is `<path>/bin/conformal-visualizer`.
       Editing the `#…` part of the URL by hand works too
     * `e` steps to the next example
     * hold `x` or the "Hold to show source" button to peek at the source grid
+    * `v` or the "Split view" box splits the window: the source grid on the
+      left, its image on the right, each with its own view to pan and zoom.
+      Move or resize the grid on the left and watch the right follow. Pointing
+      at a point on the left marks where it lands on the right; pointing at the
+      right marks, on the left, every point that lands there. `h` frames the
+      grid on the left again
     * the control window has sliders for everything, with these shortcuts
       written underneath
 
@@ -367,12 +373,6 @@ about the real axis, swapping 0 and ∞. Arnold and Rogness show this in
 and I'd like to be able to play with it: drag the sphere and watch the plane
 follow. Poles would be points where the grid passes through ∞ rather than
 running off the screen.
-
-**Domain and image side by side.** A split view with the source grid on one
-side and its image on the other, so you can see where things come from
-without holding `x`. The cursor would be in both: pointing at z on the left
-marks f(z) on the right, and pointing at w on the right marks the points
-that land on it on the left.
 
 ## Prior art
 

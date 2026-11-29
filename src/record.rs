@@ -9,8 +9,9 @@
 //! written `SECONDS:LINK`, as in `4:#ex=escher&t=1`. A lone keyframe may leave
 //! out its time. Between keyframes the zoom changes by the same factor each
 //! second and the other numbers (parameter, grid, position, resolution,
-//! homotopy) change at a constant rate. The rest (formula, coloring, stages)
-//! keeps the earlier keyframe's until the next one. A keyframe without `t=`
+//! homotopy, and in a split view the left side's view) change at a constant
+//! rate. The rest (formula, coloring, stages, split) keeps the earlier
+//! keyframe's until the next one. A keyframe without `t=`
 //! plays the bend from the source grid to its image, as the app does when it
 //! opens, until the next keyframe.
 //!
@@ -312,8 +313,12 @@ fn between(a: &Keyframe, b: &Keyframe, s: f64) -> (Scene, Homotopy) {
     scene.resolution = lerp(a_scene.resolution, b_scene.resolution);
     scene.position = std::array::from_fn(|i| lerp(a_scene.position[i], b_scene.position[i]));
     // The same factor each second, so a long zoom keeps its pace.
-    scene.pixels_per_unit =
-        (lerp(a_scene.pixels_per_unit.ln(), b_scene.pixels_per_unit.ln())).exp();
+    let zoom = |a: f64, b: f64| lerp(a.ln(), b.ln()).exp();
+    scene.pixels_per_unit = zoom(a_scene.pixels_per_unit, b_scene.pixels_per_unit);
+    if let (Some((a_at, a_zoom)), Some((b_at, b_zoom))) = (a_scene.source_view, b_scene.source_view) {
+        let at = std::array::from_fn(|i| lerp(a_at[i], b_at[i]));
+        scene.source_view = Some((at, zoom(a_zoom, b_zoom)));
+    }
     let homotopy = match (a_scene.homotopy, b_scene.homotopy) {
         (Some(x), Some(y)) => Homotopy::At(lerp(x, y)),
         _ => homotopy_of(a_scene, a.time),
@@ -394,6 +399,15 @@ mod tests {
         let (scene, homotopy) = r.scene_at(2.0);
         assert_eq!((scene.formula.as_str(), homotopy), ("z*z", Homotopy::At(1.0)));
         assert_eq!(r.scene_at(9.0).0.formula, "z*z");
+    }
+
+    #[test]
+    fn the_split_view_moves_its_left_side_too() {
+        let r = record(&["--record", "a.mp4", "0:#split=1&sview=0,0,100&t=1", "2:#split=1&sview=2,0,1e4&t=1"]);
+        let (scene, _) = r.scene_at(1.0);
+        assert!(scene.split);
+        let ([x, _], zoom) = scene.source_view.unwrap();
+        assert!((x - 1.0).abs() < 1e-9 && (zoom - 1e3).abs() < 1e-6);
     }
 
     #[test]

@@ -119,6 +119,20 @@ const READOUT_OFFSET: f32 = 18.0;
 const MARK_COLOR: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(255, 255, 255, 110);
 const LINK_COLOR: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(255, 255, 255, 45);
 const CURSOR_MARK_RADIUS: f32 = 2.0;
+/// The marks that show, in a split view, where the cursor's point is in the
+/// other pane: its image, or the points that land under it.
+const SPLIT_MARK_COLOR: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(255, 255, 255, 230);
+const SPLIT_MARK_RADIUS: f32 = 4.0;
+/// The pane names of a split view, top right in each pane.
+const TITLE_SIZE: f32 = 22.0;
+const TITLE_COLOR: egui::Color32 = egui::Color32::from_gray(150);
+const TITLE_MARGIN: f32 = 14.0;
+/// The line between the panes of a split view.
+const DIVIDER_GRAY: f32 = 0.3;
+const DIVIDER_WIDTH: f32 = 1.5;
+/// How much of the source pane the grid fills when framed, across its
+/// narrower direction.
+const SOURCE_FIT: f64 = 0.8;
 const SOURCE_MARK_RADIUS: f32 = 2.5;
 const LINK_WIDTH: f32 = 1.0;
 /// Fonts for the axis numbers and the readout (assets/fonts, SIL OFL):
@@ -256,6 +270,9 @@ struct GridParams {
     cubic1: Vec2,
     cubic2: Vec2,
     cubic3: Vec2,
+    /// Where the pane's centre is on the canvas; the grid stays inside the
+    /// pane, `half_view` around it.
+    pane_centre: Vec2,
 }
 
 /// The page URL, which carries the scene (see `conformal_visualizer::scene`).
@@ -421,8 +438,25 @@ struct Model {
     peek: bool,
     /// Cursor position at the last update, for key + mouse-move gestures.
     last_mouse: Vec2,
-    /// Half the window size, in screen points.
+    /// Half the size of the pane being worked in, in screen points: the
+    /// whole window unless the view is split (see `Model::in_pane`).
     half_view: Vec2,
+    /// Half the window size, in screen points.
+    half_window: Vec2,
+    /// Where the pane being worked in has its centre, in canvas points.
+    pane_centre: Vec2,
+    /// The source grid in a pane on the left, its image in one on the right.
+    split: bool,
+    /// The left pane's view, as `position` and `pixels_per_unit` are the
+    /// right one's.
+    source_position: DVec2,
+    source_pixels_per_unit: f64,
+    /// Frame the grid in the left pane once the window size is known.
+    fit_source: bool,
+    /// The pane the cursor works in.
+    active: Pane,
+    /// What each pane draws this frame, worked out in `update` for `view`.
+    drawn: Vec<PaneDraw>,
     /// Fingers on the canvas (by touch id) and where they were last seen.
     touches: Vec<(u64, Vec2)>,
     /// Screen area of the control window, in points from the top left.
@@ -439,6 +473,26 @@ struct Model {
     patch_seed: Option<Complex<f64>>,
     /// Progress through the recording, if there is one.
     recorder: Recorder,
+}
+
+/// Where the canvas shows the plane: the whole window, or in a split view
+/// the source grid on the left and its image on the right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pane {
+    Whole,
+    Source,
+    Image,
+}
+
+/// What `view` draws in a pane, worked out by `Model::pane_draw`.
+struct PaneDraw {
+    /// Centre and half size, in canvas points.
+    centre: Vec2,
+    half: Vec2,
+    position: DVec2,
+    pixels_per_unit: f64,
+    /// The grid shader's parameters and how many segments to draw, if any.
+    grid: Option<(GridParams, u32)>,
 }
 
 /// How far a recording has got (see `capture`).
@@ -711,6 +765,10 @@ impl Model {
             stages: (!self.route.is_all(self.count())).then_some((self.route.first, self.route.last)),
             path: self.route.path,
             homotopy: (self.morph == Morph::Off).then_some(self.homotopy),
+            split: self.split,
+            source_view: self
+                .split
+                .then(|| (self.source_position.to_array(), self.source_pixels_per_unit)),
         }
     }
 
@@ -765,6 +823,13 @@ impl Model {
             && last <= self.count()
         {
             (self.route.first, self.route.last) = (first, last);
+        }
+        self.set_split(scene.split);
+        if let Some((position, pixels_per_unit)) = scene.source_view {
+            self.source_position = DVec2::from_array(position);
+            self.source_pixels_per_unit =
+                pixels_per_unit.clamp(*SCALE_RANGE.start(), *SCALE_RANGE.end());
+            self.fit_source = false;
         }
     }
 
@@ -888,6 +953,162 @@ impl Model {
     fn reset_view(&mut self) {
         self.pixels_per_unit = DEFAULT_PIXELS_PER_UNIT;
         self.position = DVec2::ZERO;
+        self.fit_source = self.split;
+    }
+
+    /// The panes on screen.
+    fn panes(&self) -> &'static [Pane] {
+        if self.split {
+            &[Pane::Source, Pane::Image]
+        } else {
+            &[Pane::Whole]
+        }
+    }
+
+    /// The pane at `cursor`, in canvas points of the whole window.
+    fn pane_at(&self, cursor: Vec2) -> Pane {
+        match (self.split, cursor.x < 0.0) {
+            (false, _) => Pane::Whole,
+            (true, true) => Pane::Source,
+            (true, false) => Pane::Image,
+        }
+    }
+
+    /// The pane that shows the image: the right one, or the whole window.
+    fn image_pane(&self) -> Pane {
+        if self.split { Pane::Image } else { Pane::Whole }
+    }
+
+    /// The centre and half size of `pane`, in canvas points.
+    fn pane_frame(&self, pane: Pane) -> (Vec2, Vec2) {
+        let half = self.half_window;
+        let side = vec2(half.x / 2.0, half.y);
+        match pane {
+            Pane::Whole => (Vec2::ZERO, half),
+            Pane::Source => (vec2(-side.x, 0.0), side),
+            Pane::Image => (vec2(side.x, 0.0), side),
+        }
+    }
+
+    /// Runs `f` on the model as `pane` sees it: `half_view`, `position` and
+    /// `pixels_per_unit` are the pane's, the cursor is measured from its
+    /// centre (see `cursor`), and the source pane shows the source grid, as
+    /// when peeking. Whatever `f` does to the view stays with the pane.
+    fn in_pane<R>(&mut self, pane: Pane, f: impl FnOnce(&mut Self) -> R) -> R {
+        let saved = (self.half_view, self.pane_centre, self.peek);
+        (self.pane_centre, self.half_view) = self.pane_frame(pane);
+        let source = pane == Pane::Source;
+        if source {
+            self.swap_views();
+            self.peek = true;
+        }
+        let result = f(self);
+        if source {
+            self.swap_views();
+        }
+        (self.half_view, self.pane_centre, self.peek) = saved;
+        result
+    }
+
+    fn swap_views(&mut self) {
+        std::mem::swap(&mut self.position, &mut self.source_position);
+        std::mem::swap(&mut self.pixels_per_unit, &mut self.source_pixels_per_unit);
+    }
+
+    /// Frames the whole grid in the source pane.
+    fn fit_source_view(&mut self) {
+        let (_, half) = self.pane_frame(Pane::Source);
+        let (min, max) = self.domain();
+        let (width, height) = ((max.re - min.re).max(1e-12), (max.im - min.im).max(1e-12));
+        let pixels_per_unit = (2.0 * half.x as f64 / width).min(2.0 * half.y as f64 / height);
+        self.source_pixels_per_unit =
+            (SOURCE_FIT * pixels_per_unit).clamp(*SCALE_RANGE.start(), *SCALE_RANGE.end());
+        let centre = (min + max) / 2.0;
+        self.source_position = dvec2(-centre.re, -centre.im);
+    }
+
+    /// Splits the view into source and image, or puts it back together.
+    fn set_split(&mut self, split: bool) {
+        if split && !self.split {
+            self.fit_source = true;
+        }
+        self.split = split;
+    }
+
+    /// The plane point at `cursor`, in canvas points from the pane's centre.
+    fn plane_at(&self, cursor: Vec2) -> Complex<f64> {
+        complex(cursor) / self.pixels_per_unit - Complex::new(self.position.x, self.position.y)
+    }
+
+    /// The grid points that land at `w`, up to `READOUT_SOURCES` of them, and
+    /// how many there are in all.
+    fn sources_of(&self, w: Complex<f64>) -> (Vec<Complex<f64>>, usize) {
+        let (min, max) = self.domain();
+        if self.unmapped() {
+            let inside = (min.re..=max.re).contains(&w.re) && (min.im..=max.im).contains(&w.im);
+            return (if inside { vec![w] } else { Vec::new() }, inside as usize);
+        }
+        // Not finer than f64 can tell apart near w.
+        let tolerance = (READOUT_TOLERANCE / self.pixels_per_unit)
+            .max(8.0 * f64::EPSILON * w.norm().max(1.0));
+        let map = |z| self.map(z);
+        let derivative = |z| self.map_derivative(z);
+        readout::preimages(map, derivative, (min, max), w, tolerance, READOUT_SOURCES)
+    }
+
+    /// What the pane being worked in draws (see `view`).
+    fn pane_draw(&self) -> PaneDraw {
+        PaneDraw {
+            centre: self.pane_centre,
+            half: self.half_view,
+            position: self.position,
+            pixels_per_unit: self.pixels_per_unit,
+            grid: self.grid_params(),
+        }
+    }
+
+    /// The grid shader's parameters and segment count, if anything is drawn.
+    fn grid_params(&self) -> Option<(GridParams, u32)> {
+        let model = self;
+        let patch = model.patch();
+        let layout = patch.map_or_else(|| model.grid_layout(), |patch| patch.layout);
+        let domain = model.full_layout();
+        let segments = layout.segment_count();
+        if segments == 0 {
+            return None;
+        }
+        let [(stage_a, a), (stage_b, b), (stage_c, c)] = model.mix().0;
+        let params = GridParams {
+            parameter: gpu(model.parameter),
+            offset: model.position.as_vec2(),
+            grid_min: gpu(layout.min),
+            grid_max: gpu(layout.max),
+            spacing: layout.spacing as f32,
+            h_lines: layout.h_lines,
+            h_segments: layout.h_segments,
+            v_segments: layout.v_segments,
+            pixels_per_unit: model.pixels_per_unit as f32,
+            peek: model.peek as u32,
+            stages: uvec3(stage_a as u32, stage_b as u32, stage_c as u32),
+            weights: vec3(a as f32, b as f32, c as f32),
+            color_stage: model.route.last as u32,
+            line_width: LINE_WIDTH,
+            coloring: model.coloring as u32,
+            stretch_octaves: STRETCH_OCTAVES,
+            domain_min: gpu(domain.min),
+            domain_max: gpu(domain.max),
+            half_view: model.half_view,
+            patched: patch.is_some() as u32,
+            units_per_u: patch.map_or(0.0, |patch| patch.units_per_u as f32),
+            patch_source: patch.map_or(Vec2::ZERO, |patch| gpu(patch.source)),
+            lines_from: patch.map_or(gpu(layout.min), |patch| gpu(patch.lines_from)),
+            cubic0: patch.map_or(Vec2::ZERO, |patch| gpu(patch.cubic[0])),
+            cubic1: patch.map_or(Vec2::ZERO, |patch| gpu(patch.cubic[1])),
+            cubic2: patch.map_or(Vec2::ZERO, |patch| gpu(patch.cubic[2])),
+            cubic3: patch.map_or(Vec2::ZERO, |patch| gpu(patch.cubic[3])),
+            pane_centre: model.pane_centre,
+        };
+        Some((params, segments))
     }
 
     /// Zooms by `factor`, keeping the plane point under `anchor` (screen points) in place.
@@ -1018,6 +1239,14 @@ fn new_model(window: Entity, fragment: String) -> Model {
         peek: false,
         last_mouse: Vec2::ZERO,
         half_view: vec2(600.0, 400.0),
+        half_window: vec2(600.0, 400.0),
+        pane_centre: Vec2::ZERO,
+        split: false,
+        source_position: DVec2::ZERO,
+        source_pixels_per_unit: DEFAULT_PIXELS_PER_UNIT,
+        fit_source: false,
+        active: Pane::Whole,
+        drawn: Vec::new(),
         touches: Vec::new(),
         panel: egui::Rect::NOTHING,
         panel_open: None,
@@ -1078,9 +1307,13 @@ fn animate(app: &App, model: &mut Model, steering: bool, wake_at: Option<Instant
 fn update(app: &App, model: &mut Model) {
     let ctx = app.egui_for_window(model.window);
     let window = app.window_rect();
-    model.half_view = 0.5 * vec2(window.w(), window.h());
+    model.half_window = 0.5 * vec2(window.w(), window.h());
+    model.half_view = model.half_window;
     if let Some(recording) = RECORDING.get() {
         show_frame(model, recording);
+    }
+    if std::mem::take(&mut model.fit_source) {
+        model.fit_source_view();
     }
     // They take effect from the next frame on.
     let math_fonts = has_math_fonts(&ctx);
@@ -1158,59 +1391,81 @@ fn update(app: &App, model: &mut Model) {
     let over_ui = ctx.is_pointer_over_egui();
     model.peek = model.peek_button || (!typing && keys.pressed(KeyCode::KeyX));
 
-    // Space alone plays or pauses when let go; scrolling or dragging with it
-    // held uses it as a modifier instead. Watching the key itself, not its
-    // events, lets Ctrl come and go around it.
-    let shift = ctx.input(|i| i.modifiers.shift);
-    if shift && !model.shift_held {
-        model.scrolled_border = model.grab_for_scroll(app.mouse());
-    } else if !shift {
-        model.scrolled_border = None;
+    // Input goes to the pane under the cursor, and stays with it while a
+    // button or finger is down.
+    let held = app.mouse_buttons().get_pressed().next().is_some()
+        || model.drag.is_some()
+        || !model.touches.is_empty();
+    if !held {
+        model.active = model.pane_at(app.mouse());
     }
-    model.shift_held = shift;
-    if keys.just_pressed(KeyCode::Space) {
-        model.space_tap = !typing;
-    }
-    if keys.just_released(KeyCode::Space) && std::mem::take(&mut model.space_tap) && !typing {
-        model.toggle_morph();
-    }
+    let pane = model.active;
+    let (steer, hover) = model.in_pane(pane, |model| {
+        // Space alone plays or pauses when let go; scrolling or dragging with it
+        // held uses it as a modifier instead. Watching the key itself, not its
+        // events, lets Ctrl come and go around it.
+        let shift = ctx.input(|i| i.modifiers.shift);
+        if shift && !model.shift_held {
+            model.scrolled_border = model.grab_for_scroll(cursor(app, model));
+        } else if !shift {
+            model.scrolled_border = None;
+        }
+        model.shift_held = shift;
+        if keys.just_pressed(KeyCode::Space) {
+            model.space_tap = !typing;
+        }
+        if keys.just_released(KeyCode::Space) && std::mem::take(&mut model.space_tap) && !typing {
+            model.toggle_morph();
+        }
 
-    // ← / → steer the homotopy, unless an egui widget has the keyboard (a
-    // focused slider takes the arrows itself).
-    let mut steer = 0.0;
-    if ctx.memory(|memory| memory.focused().is_none()) {
-        for (key, direction) in [(KeyCode::ArrowLeft, -1.0), (KeyCode::ArrowRight, 1.0)] {
-            if keys.pressed(key) {
-                steer += direction;
+        // ← / → steer the homotopy, unless an egui widget has the keyboard (a
+        // focused slider takes the arrows itself).
+        let mut steer = 0.0;
+        if ctx.memory(|memory| memory.focused().is_none()) {
+            for (key, direction) in [(KeyCode::ArrowLeft, -1.0), (KeyCode::ArrowRight, 1.0)] {
+                if keys.pressed(key) {
+                    steer += direction;
+                }
             }
         }
-    }
-    if steer != 0.0 {
-        let dt = app.time_delta().min(MAX_KEY_STEP);
-        model.scrub(steer * dt * HOMOTOPY_TRAVEL as f32 / ARROW_SECONDS);
-    }
+        if steer != 0.0 {
+            let dt = app.time_delta().min(MAX_KEY_STEP);
+            model.scrub(steer * dt * HOMOTOPY_TRAVEL as f32 / ARROW_SECONDS);
+        }
 
-    let mouse = app.mouse();
-    let moved = mouse - model.last_mouse;
-    model.last_mouse = mouse;
-    if !typing && !over_ui && model.drag.is_none() && moved != Vec2::ZERO {
-        key_gesture(model, &keys, moved, moved);
-    }
-    let modifiers = ctx.input(|i| i.modifiers);
-    mouse_drag(app, model, &keys, modifiers, over_ui);
-    let hover = hover(app, &ctx, model, &keys, over_ui);
+        let mouse = app.mouse();
+        let moved = mouse - model.last_mouse;
+        model.last_mouse = mouse;
+        if !typing && !over_ui && model.drag.is_none() && moved != Vec2::ZERO {
+            key_gesture(model, &keys, moved, moved);
+        }
+        let modifiers = ctx.input(|i| i.modifiers);
+        mouse_drag(app, model, &keys, modifiers, over_ui);
+        let hover = hover(app, &ctx, model, &keys, over_ui);
+        (steer, hover)
+    });
     let wake_at = match hover {
         Hover::Due(at) => Some(at),
         _ => None,
     };
     animate(app, model, steer != 0.0, wake_at);
-    if let Some(patch) = model.patch() {
-        model.patch_seed = Some(patch.source);
-    }
+    model.in_pane(model.image_pane(), |model| {
+        if let Some(patch) = model.patch() {
+            model.patch_seed = Some(patch.source);
+        }
+    });
+    let panes = model.panes();
+    model.drawn = panes.iter().map(|&pane| model.in_pane(pane, |model| model.pane_draw())).collect();
     if math_fonts {
-        axis_labels(&ctx, model);
+        for &pane in panes {
+            model.in_pane(pane, |model| axis_labels(&ctx, model));
+        }
+        if model.split {
+            pane_titles(&ctx, model);
+            split_marks(&ctx, model);
+        }
         if let Hover::Shown(cursor) = hover {
-            show_readout(&ctx, model, cursor);
+            model.in_pane(pane, |model| show_readout(&ctx, model, cursor));
         }
     }
     if let Some(recording) = RECORDING.get() {
@@ -1335,7 +1590,7 @@ fn mouse_drag(
     over_ui: bool,
 ) {
     let buttons = app.mouse_buttons();
-    let mouse = app.mouse();
+    let mouse = cursor(app, model);
     for button in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
         if !buttons.just_pressed(button) || over_ui {
             continue;
@@ -1605,6 +1860,11 @@ fn controls(ui: &mut egui::Ui, model: &mut Model) {
         .button("Hold to show source")
         .is_pointer_button_down_on();
     hint(ui, "peek at the source grid: hold the button or X");
+    let mut split = model.split;
+    if ui.checkbox(&mut split, "Split view").changed() {
+        model.set_split(split);
+    }
+    hint(ui, "source grid left, image right: V");
     ui.horizontal(|ui| {
         ui.label("Homotopy");
         let mut playing = model.morph != Morph::Off;
@@ -1828,6 +2088,7 @@ fn key_pressed(app: &App, model: &mut Model, key: KeyCode) {
         KeyCode::KeyH | KeyCode::Home => model.reset_view(),
         KeyCode::KeyC => model.coloring = model.coloring.next(),
         KeyCode::KeyM => model.toggle_morph(),
+        KeyCode::KeyV => model.set_split(!model.split),
         KeyCode::KeyT => model.set_path(model.route.path.next()),
         KeyCode::Comma => model.move_selection(-1, shift),
         KeyCode::Period => model.move_selection(1, shift),
@@ -1855,6 +2116,15 @@ fn touch(app: &App, model: &mut Model, touch: TouchInput) {
     let on_panel = model
         .panel
         .contains(canvas_to_egui(pos, app.main_window().size_points()));
+    // Fingers work in the pane the first one came down in.
+    let pane = if model.touches.is_empty() { model.pane_at(pos) } else { model.active };
+    model.active = pane;
+    model.in_pane(pane, |model| touch_in_pane(&ctx, model, &touch, on_panel));
+}
+
+/// `touch` for the pane being worked in.
+fn touch_in_pane(ctx: &egui::Context, model: &mut Model, touch: &TouchInput, on_panel: bool) {
+    let pos = touch.position - model.pane_centre;
     let index = model.touches.iter().position(|&(id, _)| id == touch.id);
     match (touch.phase, index) {
         (TouchPhase::Started, None) => {
@@ -1900,10 +2170,16 @@ fn egui_to_canvas(pos: egui::Pos2, size: Vec2) -> Vec2 {
     vec2(pos.x - size.x / 2.0, size.y / 2.0 - pos.y)
 }
 
-/// Where egui sees the cursor, in canvas points; `None` outside the window.
+/// The cursor in canvas points from the centre of the pane being worked in.
+fn cursor(app: &App, model: &Model) -> Vec2 {
+    app.mouse() - model.pane_centre
+}
+
+/// Where egui sees the cursor, in canvas points from the centre of the pane
+/// being worked in; `None` outside the window.
 fn pointer(ctx: &egui::Context, model: &Model) -> Option<Vec2> {
     let pos = ctx.pointer_hover_pos()?;
-    Some(egui_to_canvas(pos, 2.0 * model.half_view))
+    Some(egui_to_canvas(pos, 2.0 * model.half_window) - model.pane_centre)
 }
 
 fn mouse_wheel(app: &App, model: &mut Model, wheel: MouseWheel) {
@@ -1918,47 +2194,51 @@ fn mouse_wheel(app: &App, model: &mut Model, wheel: MouseWheel) {
     if app.mouse_buttons().pressed(MouseButton::Middle) {
         return;
     }
-    let delta = match wheel.unit {
-        MouseScrollUnit::Pixel => vec2(wheel.x, wheel.y),
-        MouseScrollUnit::Line => vec2(wheel.x, wheel.y) * POINTS_PER_LINE,
-    };
-    // Some platforms turn shift+wheel into horizontal scrolling.
-    let dominant = if delta.y.abs() >= delta.x.abs() {
-        delta.y
-    } else {
-        delta.x
-    };
+    // It scrolls the pane under the cursor, or the one being dragged in.
+    let pane = if model.drag.is_some() { model.active } else { model.pane_at(app.mouse()) };
+    model.in_pane(pane, |model| {
+        let delta = match wheel.unit {
+            MouseScrollUnit::Pixel => vec2(wheel.x, wheel.y),
+            MouseScrollUnit::Line => vec2(wheel.x, wheel.y) * POINTS_PER_LINE,
+        };
+        // Some platforms turn shift+wheel into horizontal scrolling.
+        let dominant = if delta.y.abs() >= delta.x.abs() {
+            delta.y
+        } else {
+            delta.x
+        };
 
-    let keys = app.keys();
-    // Modifiers by meaning, not position, so a remapped key (e.g. CapsLock as
-    // Ctrl via xkb `ctrl:nocaps`) counts too.
-    let modifiers = ctx.input(|i| i.modifiers);
-    // Positive y moves content down; the plane has y pointing up.
-    let content = vec2(delta.x, -delta.y);
+        let keys = app.keys();
+        // Modifiers by meaning, not position, so a remapped key (e.g. CapsLock as
+        // Ctrl via xkb `ctrl:nocaps`) counts too.
+        let modifiers = ctx.input(|i| i.modifiers);
+        // Positive y moves content down; the plane has y pointing up.
+        let content = vec2(delta.x, -delta.y);
 
-    // Gesture keys and Space win over the modifiers so they combine with Ctrl.
-    // That matters on laptops: libinput's disable-while-typing turns the
-    // touchpad off while a letter or Space is held, unless a modifier was
-    // pressed first.
-    if key_gesture(model, &keys, content, along_held_edges(&keys, content)) {
-        return;
-    }
-    if keys.pressed(KeyCode::Space) {
-        model.space_tap = false;
-        model.scrub(content.x + content.y);
-        return;
-    }
-    if modifiers.ctrl && modifiers.shift {
-        model.refine(-dominant);
-    } else if modifiers.ctrl {
-        model.zoom((dominant as f64 * ZOOM_PER_POINT).exp(), app.mouse());
-    } else if modifiers.shift {
-        model.scroll_held_border(app.mouse(), content, wheel.unit == MouseScrollUnit::Line);
-    } else if modifiers.alt {
-        model.move_grid(content);
-    } else {
-        model.position += content.as_dvec2() / model.pixels_per_unit;
-    }
+        // Gesture keys and Space win over the modifiers so they combine with Ctrl.
+        // That matters on laptops: libinput's disable-while-typing turns the
+        // touchpad off while a letter or Space is held, unless a modifier was
+        // pressed first.
+        if key_gesture(model, &keys, content, along_held_edges(&keys, content)) {
+            return;
+        }
+        if keys.pressed(KeyCode::Space) {
+            model.space_tap = false;
+            model.scrub(content.x + content.y);
+            return;
+        }
+        if modifiers.ctrl && modifiers.shift {
+            model.refine(-dominant);
+        } else if modifiers.ctrl {
+            model.zoom((dominant as f64 * ZOOM_PER_POINT).exp(), cursor(app, model));
+        } else if modifiers.shift {
+            model.scroll_held_border(cursor(app, model), content, wheel.unit == MouseScrollUnit::Line);
+        } else if modifiers.alt {
+            model.move_grid(content);
+        } else {
+            model.position += content.as_dvec2() / model.pixels_per_unit;
+        }
+    });
 }
 
 /// A scroll goes mostly one way, and a mouse wheel only vertically. When only
@@ -1994,60 +2274,31 @@ fn to_screen(model: &Model, z: Complex<f64>) -> Vec2 {
 fn view(app: &App, model: &Model) {
     let draw = app.draw();
     draw.background().srgb(0.02, 0.02, 0.02);
-    plane_grid(&draw, model);
-
-    let patch = model.patch();
-    let layout = patch.map_or_else(|| model.grid_layout(), |patch| patch.layout);
-    let domain = model.full_layout();
-    let segments = layout.segment_count();
-    if segments == 0 {
-        return;
+    for pane in &model.drawn {
+        plane_grid(&draw, pane);
+        if let Some((params, segments)) = pane.grid {
+            // One quad, drawn once per segment; the shader places its corners.
+            let grid = draw.shader_model(GridShader { params });
+            let quad = grid.mesh().indexed([Vec3::ZERO; 4], [0, 1, 2, 2, 1, 3]);
+            grid.instanced().primitive(quad).range(0..segments);
+        }
     }
-    let [(stage_a, a), (stage_b, b), (stage_c, c)] = model.mix().0;
-    let params = GridParams {
-        parameter: gpu(model.parameter),
-        offset: model.position.as_vec2(),
-        grid_min: gpu(layout.min),
-        grid_max: gpu(layout.max),
-        spacing: layout.spacing as f32,
-        h_lines: layout.h_lines,
-        h_segments: layout.h_segments,
-        v_segments: layout.v_segments,
-        pixels_per_unit: model.pixels_per_unit as f32,
-        peek: model.peek as u32,
-        stages: uvec3(stage_a as u32, stage_b as u32, stage_c as u32),
-        weights: vec3(a as f32, b as f32, c as f32),
-        color_stage: model.route.last as u32,
-        line_width: LINE_WIDTH,
-        coloring: model.coloring as u32,
-        stretch_octaves: STRETCH_OCTAVES,
-        domain_min: gpu(domain.min),
-        domain_max: gpu(domain.max),
-        half_view: model.half_view,
-        patched: patch.is_some() as u32,
-        units_per_u: patch.map_or(0.0, |patch| patch.units_per_u as f32),
-        patch_source: patch.map_or(Vec2::ZERO, |patch| gpu(patch.source)),
-        lines_from: patch.map_or(gpu(layout.min), |patch| gpu(patch.lines_from)),
-        cubic0: patch.map_or(Vec2::ZERO, |patch| gpu(patch.cubic[0])),
-        cubic1: patch.map_or(Vec2::ZERO, |patch| gpu(patch.cubic[1])),
-        cubic2: patch.map_or(Vec2::ZERO, |patch| gpu(patch.cubic[2])),
-        cubic3: patch.map_or(Vec2::ZERO, |patch| gpu(patch.cubic[3])),
-    };
-    // One quad, drawn once per segment; the shader places its corners.
-    let grid = draw.shader_model(GridShader { params });
-    let quad = grid.mesh().indexed([Vec3::ZERO; 4], [0, 1, 2, 2, 1, 3]);
-    grid.instanced().primitive(quad).range(0..segments);
+    if model.split {
+        let top = model.half_window.y;
+        let divider = draw.line().start(vec2(0.0, -top)).end(vec2(0.0, top));
+        divider.weight(DIVIDER_WIDTH).srgb(DIVIDER_GRAY, DIVIDER_GRAY, DIVIDER_GRAY);
+    }
 }
 
 /// The background grid of the plane, under the mapped grid: faint minor
 /// lines, major lines at a 1·2·5 step about `MAJOR_SPACING` points apart, and
 /// the axes. Its numbers are drawn by `axis_labels`.
-fn plane_grid(draw: &Draw, model: &Model) {
-    let ppu = model.pixels_per_unit;
+fn plane_grid(draw: &Draw, pane: &PaneDraw) {
+    let ppu = pane.pixels_per_unit;
     let major = Step::near(MAJOR_SPACING, ppu);
     let divisions = major.minor_divisions();
     let minor = major.value() / divisions as f64;
-    let half = model.half_view;
+    let (half, c) = (pane.half, pane.centre);
     let lines = |offset: f64, half: f32| {
         let reach = half as f64 / ppu;
         Step::lines(minor, -reach - offset, reach - offset)
@@ -2060,15 +2311,17 @@ fn plane_grid(draw: &Draw, model: &Model) {
     };
     // Minor lines first and the axes last, so the stronger lines cross on top.
     for (level, gray) in [MINOR_GRAY, MAJOR_GRAY, AXIS_GRAY].into_iter().enumerate() {
-        for (k, x) in lines(model.position.x, half.x) {
+        for (k, x) in lines(pane.position.x, half.x) {
             if level_of(k) == level {
-                let line = draw.line().start(vec2(x, -half.y)).end(vec2(x, half.y));
+                let (start, end) = (c + vec2(x, -half.y), c + vec2(x, half.y));
+                let line = draw.line().start(start).end(end);
                 line.weight(PLANE_LINE_WIDTH).srgb(gray, gray, gray);
             }
         }
-        for (k, y) in lines(model.position.y, half.y) {
+        for (k, y) in lines(pane.position.y, half.y) {
             if level_of(k) == level {
-                let line = draw.line().start(vec2(-half.x, y)).end(vec2(half.x, y));
+                let (start, end) = (c + vec2(-half.x, y), c + vec2(half.x, y));
+                let line = draw.line().start(start).end(end);
                 line.weight(PLANE_LINE_WIDTH).srgb(gray, gray, gray);
             }
         }
@@ -2123,7 +2376,7 @@ fn math_font(size: f32, italic: bool) -> egui::FontId {
 
 /// Where the plane point `z` is on screen, in egui's points.
 fn plane_to_egui(model: &Model, z: Complex<f64>) -> egui::Pos2 {
-    canvas_to_egui(to_screen(model, z), 2.0 * model.half_view)
+    canvas_to_egui(to_screen(model, z) + model.pane_centre, 2.0 * model.half_window)
 }
 
 /// Numbers on the axes of the background grid, at its major lines: real
@@ -2147,15 +2400,18 @@ fn axis_labels(ctx: &egui::Context, model: &Model) {
     let real_pinned = !(0.0..=size.y).contains(&axis_y);
     let imaginary_pinned = !(0.0..=size.x).contains(&axis_x);
 
+    // Laid out in the pane, from its top left corner, and painted there.
+    let corner = canvas_to_egui(model.pane_centre + vec2(-half.x, half.y), 2.0 * model.half_window);
+    let offset = corner.to_vec2();
     let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size.x, size.y));
-    let mut taken = vec![model.panel];
+    let mut taken = vec![model.panel.translate(-offset)];
     let mut label = |text: String, place: &dyn Fn(egui::Vec2) -> egui::Pos2| {
         let mut math = MathText::new(LABEL_SIZE);
         math.math(&text, LABEL_COLOR);
         let galley = painter.layout_job(math.job);
         let rect = egui::Rect::from_min_size(place(galley.size()), galley.size());
         if window.contains_rect(rect) && taken.iter().all(|other| !other.intersects(rect)) {
-            painter.galley(rect.min, galley, LABEL_COLOR);
+            painter.galley(rect.min + offset, galley, LABEL_COLOR);
             taken.push(rect);
         }
     };
@@ -2236,21 +2492,66 @@ impl MathText {
 /// The point w under the cursor (`cursor`, canvas points) and the points z
 /// of the grid that landed there, with how much f stretches and turns near
 /// each: a card by the cursor, and dots at w and at each z, joined by lines.
+/// Names the panes of a split view: z on the left, and on the right the stage
+/// on screen applied to z, or w on the way between stages.
+fn pane_titles(ctx: &egui::Context, model: &Model) {
+    let image = match model.shown_stage() {
+        _ if model.peek => "z".to_owned(),
+        Some(0) => "z".to_owned(),
+        Some(stage) => format!("{}(z)", model.stage_name(stage)),
+        None => "w".to_owned(),
+    };
+    let painter = ctx.layer_painter(egui::LayerId::background());
+    for (pane, title) in [(Pane::Source, "z".to_owned()), (Pane::Image, image)] {
+        let (centre, half) = model.pane_frame(pane);
+        let corner = canvas_to_egui(centre + half, 2.0 * model.half_window);
+        let mut text = MathText::new(TITLE_SIZE);
+        text.math(&title, TITLE_COLOR);
+        let galley = painter.layout_job(text.job);
+        let at = corner + egui::vec2(-TITLE_MARGIN - galley.size().x, TITLE_MARGIN);
+        painter.galley(at, galley, TITLE_COLOR);
+    }
+}
+
+/// In a split view, marks the cursor's point in the other pane as well: where
+/// a source point lands on the right, or on the left where the points come
+/// from that land under the cursor.
+fn split_marks(ctx: &egui::Context, model: &mut Model) {
+    let Some(at) = ctx.pointer_hover_pos() else {
+        return;
+    };
+    if ctx.is_pointer_over_egui() {
+        return;
+    }
+    let cursor = egui_to_canvas(at, 2.0 * model.half_window);
+    let marks = match model.pane_at(cursor) {
+        Pane::Source => {
+            let z = model.in_pane(Pane::Source, |m| m.plane_at(cursor - m.pane_centre));
+            let (min, max) = model.domain();
+            if !(min.re..=max.re).contains(&z.re) || !(min.im..=max.im).contains(&z.im) {
+                return;
+            }
+            model.in_pane(Pane::Image, |m| vec![plane_to_egui(m, m.map(z))])
+        }
+        Pane::Image => {
+            let w = model.in_pane(Pane::Image, |m| m.plane_at(cursor - m.pane_centre));
+            let (sources, _) = model.in_pane(Pane::Image, |m| m.sources_of(w));
+            model.in_pane(Pane::Source, |m| sources.iter().map(|&z| plane_to_egui(m, z)).collect())
+        }
+        Pane::Whole => return,
+    };
+    let painter = ctx.layer_painter(egui::LayerId::background());
+    painter.circle_filled(at, SPLIT_MARK_RADIUS, SPLIT_MARK_COLOR);
+    for mark in marks {
+        painter.circle_filled(mark, SPLIT_MARK_RADIUS, SPLIT_MARK_COLOR);
+    }
+}
+
 fn show_readout(ctx: &egui::Context, model: &Model, cursor: Vec2) {
     let ppu = model.pixels_per_unit;
-    let w = complex(cursor) / ppu - Complex::new(model.position.x, model.position.y);
+    let w = model.plane_at(cursor);
     let unmapped = model.unmapped();
-    let (min, max) = model.domain();
-    let (sources, count) = if unmapped {
-        let inside = (min.re..=max.re).contains(&w.re) && (min.im..=max.im).contains(&w.im);
-        (if inside { vec![w] } else { Vec::new() }, inside as usize)
-    } else {
-        // Not finer than f64 can tell apart near w.
-        let tolerance = (READOUT_TOLERANCE / ppu).max(8.0 * f64::EPSILON * w.norm().max(1.0));
-        let map = |z| model.map(z);
-        let derivative = |z| model.map_derivative(z);
-        readout::preimages(map, derivative, (min, max), w, tolerance, READOUT_SOURCES)
-    };
+    let (sources, count) = model.sources_of(w);
 
     let visuals = &ctx.global_style().visuals;
     let (strong, weak) = (visuals.text_color(), visuals.weak_text_color());
@@ -2294,8 +2595,9 @@ fn show_readout(ctx: &egui::Context, model: &Model, cursor: Vec2) {
     }
 
     let painter = ctx.layer_painter(egui::LayerId::background());
-    let at = canvas_to_egui(cursor, 2.0 * model.half_view);
-    if !unmapped {
+    let at = canvas_to_egui(cursor + model.pane_centre, 2.0 * model.half_window);
+    // In a split view the sources show in the other pane (`split_marks`).
+    if !unmapped && !model.split {
         for &z in &sources {
             let source = plane_to_egui(model, z);
             painter.line_segment([source, at], egui::Stroke::new(LINK_WIDTH, LINK_COLOR));
@@ -2444,6 +2746,40 @@ mod tests {
     /// The app as `fragment` opens it, without its window.
     fn opened(fragment: &str) -> Model {
         new_model(Entity::PLACEHOLDER, fragment.to_owned())
+    }
+
+    #[test]
+    fn a_split_view_frames_the_grid_on_the_left_and_keeps_the_views_apart() {
+        let mut model = opened("ex=mobius&split=1&t=1");
+        assert!(model.split && model.fit_source);
+        model.half_window = vec2(800.0, 400.0);
+        model.fit_source_view();
+        let (min, max) = model.domain();
+        let image_view = (model.position, model.pixels_per_unit);
+        model.in_pane(Pane::Source, |model| {
+            assert!(model.unmapped());
+            for corner in [min, max] {
+                let at = to_screen(model, corner);
+                assert!(at.x.abs() < model.half_view.x && at.y.abs() < model.half_view.y);
+            }
+            model.zoom(2.0, Vec2::ZERO);
+        });
+        // The zoom stayed with the left pane, and the right one's view is as it was.
+        assert_eq!((model.position, model.pixels_per_unit), image_view);
+        let fragment = model.scene().to_fragment();
+        assert!(fragment.contains("split=1") && fragment.contains("sview="), "{fragment}");
+        assert!(!opened(&fragment).fit_source);
+    }
+
+    #[test]
+    fn panes_split_the_window_down_the_middle() {
+        let mut model = opened("split=1");
+        model.half_window = vec2(800.0, 400.0);
+        assert_eq!(model.pane_at(vec2(-1.0, 0.0)), Pane::Source);
+        assert_eq!(model.pane_at(vec2(1.0, 0.0)), Pane::Image);
+        assert_eq!(model.pane_frame(Pane::Image), (vec2(400.0, 0.0), vec2(400.0, 400.0)));
+        model.set_split(false);
+        assert_eq!(model.pane_at(vec2(-1.0, 0.0)), Pane::Whole);
     }
 
     /// The app showing a composition, paused.

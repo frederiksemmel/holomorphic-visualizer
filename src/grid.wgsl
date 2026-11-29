@@ -50,6 +50,9 @@ struct GridParams {
     cubic1: vec2<f32>,
     cubic2: vec2<f32>,
     cubic3: vec2<f32>,
+    // Where the pane's centre is on the canvas. Everything above is measured
+    // from it, and the grid stays inside the pane, half_view around it.
+    pane_centre: vec2<f32>,
 };
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> params: GridParams;
@@ -277,6 +280,8 @@ fn line_color(z: vec2<f32>, horizontal: bool, df: vec2<f32>) -> vec3<f32> {
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) color: vec4<f32>,
+    // Where in the pane, from its centre.
+    @location(1) local: vec2<f32>,
 };
 
 // Lines this far from the centre (in pixels) are treated as running off to infinity.
@@ -390,12 +395,17 @@ fn vertex(
     let pos = select(a, b, at_end)
         + 0.5 * params.line_width * (side * normal + along * dir);
 
-    out.position = view.clip_from_world * vec4(pos, 0.0, 1.0);
+    out.position = view.clip_from_world * vec4(pos + params.pane_centre, 0.0, 1.0);
+    out.local = pos;
     out.color = vec4(pow(line_color(z, l.horizontal, df), vec3(2.2)), 1.0);
     return out;
 }
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    // Lines that reach into the other pane of a split view stop at its edge.
+    if any(abs(in.local) > params.half_view) {
+        discard;
+    }
     return in.color;
 }
