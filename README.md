@@ -336,11 +336,12 @@ It prints the store path. The binary is `<path>/bin/conformal-visualizer`.
     * `e` steps to the next example
     * hold `x` or the "Hold to show source" button to peek at the source grid
     * `v` or the "Split view" box splits the window: the source grid on the
-      left, its image on the right, each with its own view to pan and zoom.
-      Move or resize the grid on the left and watch the right follow. Pointing
-      at a point on the left marks where it lands on the right; pointing at the
-      right marks, on the left, every point that lands there. `h` frames the
-      grid on the left again
+      left, its image on the right, each with its own view to pan and zoom. A
+      window taller than wide, like a phone held upright, stacks them instead,
+      source on top. Move or resize the source grid and watch its image
+      follow. Pointing at a source point marks where it lands; pointing at the
+      image marks every source point that lands there. `h` frames the source
+      grid again
     * the control window has sliders for everything, with these shortcuts
       written underneath
 
