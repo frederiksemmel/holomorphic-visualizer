@@ -127,6 +127,9 @@ const SPLIT_MARK_RADIUS: f32 = 4.0;
 const TITLE_SIZE: f32 = 22.0;
 const TITLE_COLOR: egui::Color32 = egui::Color32::from_gray(150);
 const TITLE_MARGIN: f32 = 14.0;
+/// How far below the window's top edge the GitHub link of the web page ends;
+/// a title in the top right corner goes under it.
+const LINK_CLEARANCE: f32 = if cfg!(target_arch = "wasm32") { 48.0 } else { 0.0 };
 /// The line between the panes of a split view.
 const DIVIDER_GRAY: f32 = 0.3;
 const DIVIDER_WIDTH: f32 = 1.5;
@@ -2533,7 +2536,9 @@ fn pane_titles(ctx: &egui::Context, model: &Model) {
         let mut text = MathText::new(TITLE_SIZE);
         text.math(&title, TITLE_COLOR);
         let galley = painter.layout_job(text.job);
-        let at = corner + egui::vec2(-TITLE_MARGIN - galley.size().x, TITLE_MARGIN);
+        let top_right = (centre + half).abs_diff_eq(model.half_window, 0.5);
+        let below = if top_right { LINK_CLEARANCE } else { 0.0 };
+        let at = corner + egui::vec2(-TITLE_MARGIN - galley.size().x, TITLE_MARGIN + below);
         painter.galley(at, galley, TITLE_COLOR);
     }
 }
