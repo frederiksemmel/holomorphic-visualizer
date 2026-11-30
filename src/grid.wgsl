@@ -55,7 +55,21 @@ struct GridParams {
     pane_centre: vec2<f32>,
 };
 
-@group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> params: GridParams;
+// Both panes of a split view are drawn in one draw call: the first
+// `first_segments` instances are segments of the first pane's grid, the rest of
+// the second's. Safari on the iPhone dropped the image pane's grid when each
+// pane had a draw of its own. Without a split there is one pane, and
+// `first_segments` covers every instance.
+struct GridSplit {
+    first_segments: u32,
+};
+
+@group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> first_pane: GridParams;
+@group(#{MATERIAL_BIND_GROUP}) @binding(1) var<uniform> second_pane: GridParams;
+@group(#{MATERIAL_BIND_GROUP}) @binding(2) var<uniform> split: GridSplit;
+
+// The parameters of the pane this vertex belongs to, picked in `vertex`.
+var<private> params: GridParams;
 
 // `stage(k, z, p)`, every stage of the formula (stage 0 is the identity), and
 // the complex helpers they use (`cmul`, `cexp`, ...) are appended at runtime:
@@ -282,6 +296,8 @@ struct VertexOutput {
     @location(0) color: vec4<f32>,
     // Where in the pane, from its centre.
     @location(1) local: vec2<f32>,
+    // The pane's half size; the fragment shader can't tell which pane it is in.
+    @location(2) @interpolate(flat) half_view: vec2<f32>,
 };
 
 // Lines this far from the centre (in pixels) are treated as running off to infinity.
@@ -323,7 +339,16 @@ fn vertex(
     let at_end = corner >= 2u;
     let side = select(-1.0, 1.0, (corner & 1u) == 1u);
 
-    let l = line_of(instance_index);
+    // Which pane, and which of its segments.
+    var segment = instance_index;
+    if instance_index < split.first_segments {
+        params = first_pane;
+    } else {
+        params = second_pane;
+        segment = instance_index - split.first_segments;
+    }
+
+    let l = line_of(segment);
     let a = mapped(l, l.k);
     let own_end = mapped(l, l.k + 1u);
 
@@ -397,6 +422,7 @@ fn vertex(
 
     out.position = view.clip_from_world * vec4(pos + params.pane_centre, 0.0, 1.0);
     out.local = pos;
+    out.half_view = params.half_view;
     out.color = vec4(pow(line_color(z, l.horizontal, df), vec3(2.2)), 1.0);
     return out;
 }
@@ -404,7 +430,7 @@ fn vertex(
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Lines that reach into the other pane of a split view stop at its edge.
-    if any(abs(in.local) > params.half_view) {
+    if any(abs(in.local) > in.half_view) {
         discard;
     }
     return in.color;

@@ -226,11 +226,24 @@ fn set_grid_shader(world: &mut World, functions: &str) {
         .expect("a UUID handle is always valid");
 }
 
-/// Draws the grid with `src/grid.wgsl`, which maps it through `f` on the GPU.
+/// Draws the grid with `src/grid.wgsl`, which maps it through `f` on the GPU:
+/// both panes of a split view in one draw, the first pane's segments first.
+/// See `GridSplit` in the shader.
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug, Default)]
 struct GridShader {
     #[uniform(0)]
-    params: GridParams,
+    first_pane: GridParams,
+    #[uniform(1)]
+    second_pane: GridParams,
+    #[uniform(2)]
+    split: GridSplit,
+}
+
+/// Must match `GridSplit` in `src/grid.wgsl`.
+#[derive(Clone, Copy, Debug, Default, ShaderType)]
+struct GridSplit {
+    /// How many instances draw the first pane; the rest draw the second.
+    first_segments: u32,
 }
 
 impl ShaderModel for GridShader {
@@ -2303,12 +2316,22 @@ fn view(app: &App, model: &Model) {
     draw.background().srgb(0.02, 0.02, 0.02);
     for pane in &model.drawn {
         plane_grid(&draw, pane);
-        if let Some((params, segments)) = pane.grid {
-            // One quad, drawn once per segment; the shader places its corners.
-            let grid = draw.shader_model(GridShader { params });
-            let quad = grid.mesh().indexed([Vec3::ZERO; 4], [0, 1, 2, 2, 1, 3]);
-            grid.instanced().primitive(quad).range(0..segments);
-        }
+    }
+    // Every pane's mapped grid in a single draw: with a draw per pane, Safari
+    // on the iPhone left the image pane empty.
+    let mut grids = model.drawn.iter().filter_map(|pane| pane.grid);
+    if let Some((first_pane, first_segments)) = grids.next() {
+        let (second_pane, second_segments) = grids.next().unwrap_or((first_pane, 0));
+        debug_assert!(grids.next().is_none(), "at most two panes");
+        let shader = GridShader {
+            first_pane,
+            second_pane,
+            split: GridSplit { first_segments },
+        };
+        // One quad, drawn once per segment; the shader places its corners.
+        let grid = draw.shader_model(shader);
+        let quad = grid.mesh().indexed([Vec3::ZERO; 4], [0, 1, 2, 2, 1, 3]);
+        grid.instanced().primitive(quad).range(0..first_segments + second_segments);
     }
     if model.split {
         let half = model.half_window;
