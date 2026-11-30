@@ -1,6 +1,6 @@
 {
-  "name": "Conformal Map Visualizer",
-  "short_name": "Conformal",
+  "name": "Winkeltreu",
+  "short_name": "Winkeltreu",
   "description": "Type any complex function f(z) and watch it bend the plane.",
   "start_url": ".",
   "scope": ".",

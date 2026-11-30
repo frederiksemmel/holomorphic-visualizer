@@ -18,7 +18,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BINARY = os.path.join(ROOT, "target", "release", "conformal-visualizer")
+BINARY = os.path.join(ROOT, "target", "release", "winkeltreu")
 FPS = 12
 STEPS_PER_SECOND = 15
 

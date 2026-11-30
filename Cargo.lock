@@ -2062,19 +2062,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "conformal-visualizer"
-version = "0.2.0"
-dependencies = [
- "bevy",
- "naga",
- "nannou",
- "num",
- "png",
- "wasm-bindgen",
- "web-sys",
-]
-
-[[package]]
 name = "console_error_panic_hook"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6589,6 +6576,19 @@ dependencies = [
  "x11-dl",
  "x11rb",
  "xkbcommon-dl",
+]
+
+[[package]]
+name = "winkeltreu"
+version = "0.2.0"
+dependencies = [
+ "bevy",
+ "naga",
+ "nannou",
+ "num",
+ "png",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

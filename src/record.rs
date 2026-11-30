@@ -2,7 +2,7 @@
 //! display, for clips, GIFs and stills made from the command line.
 //!
 //! ```text
-//! conformal-visualizer --record OUT [--size WxH] [--fps N] [--duration S] [--ui] KEYFRAME...
+//! winkeltreu --record OUT [--size WxH] [--fps N] [--duration S] [--ui] KEYFRAME...
 //! ```
 //!
 //! A keyframe is a link (or its `#…` part) to show at a time in seconds,
@@ -62,7 +62,7 @@ pub enum Homotopy {
 }
 
 pub const USAGE: &str = "\
-usage: conformal-visualizer --record OUT [--size WxH] [--fps N] [--duration S] [--ui] KEYFRAME...
+usage: winkeltreu --record OUT [--size WxH] [--fps N] [--duration S] [--ui] KEYFRAME...
 
   OUT         clip.mp4, clip.webm or clip.gif (needs ffmpeg), still.png, or a
               folder for numbered PNG frames
@@ -205,7 +205,7 @@ impl Recording {
     pub fn frames_dir(&self) -> PathBuf {
         match &self.output {
             Output::Frames(dir) => dir.clone(),
-            _ => std::env::temp_dir().join(format!("conformal-visualizer-{}", std::process::id())),
+            _ => std::env::temp_dir().join(format!("winkeltreu-{}", std::process::id())),
         }
     }
 
@@ -334,7 +334,7 @@ mod tests {
     use super::*;
 
     fn args(line: &[&str]) -> Vec<String> {
-        std::iter::once("conformal-visualizer")
+        std::iter::once("winkeltreu")
             .chain(line.iter().copied())
             .map(String::from)
             .collect()

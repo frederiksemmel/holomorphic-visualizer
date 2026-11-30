@@ -2,7 +2,7 @@
   <img src="web/icons/icon-512.png" width="128" alt="The logo: a grid bent by z³">
 </p>
 
-# Conformal Map Visualizer
+# Winkeltreu
 
 **[Open it in your browser →](https://frederiksemmel.github.io/holomorphic-visualizer/)**
 or [run it on your computer](#run-it-locally) as a desktop app.
@@ -203,10 +203,10 @@ The axis numbers and the hover readout are set in two of
 The app is also exposed as a devenv output (built with crate2nix):
 
 ```sh
-devenv build outputs.conformal-visualizer
+devenv build outputs.winkeltreu
 ```
 
-It prints the store path. The binary is `<path>/bin/conformal-visualizer`.
+It prints the store path. The binary is `<path>/bin/winkeltreu`.
 
 ## Usage
 * Type any function into the `f(z) =` field, for example `z^2 + p`,
