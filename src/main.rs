@@ -127,6 +127,9 @@ const SPLIT_MARK_RADIUS: f32 = 4.0;
 const TITLE_SIZE: f32 = 22.0;
 const TITLE_COLOR: egui::Color32 = egui::Color32::from_gray(150);
 const TITLE_MARGIN: f32 = 14.0;
+/// How far below the window's top edge the GitHub link of the web page ends;
+/// a title in the top right corner goes under it.
+const LINK_CLEARANCE: f32 = if cfg!(target_arch = "wasm32") { 48.0 } else { 0.0 };
 /// The line between the panes of a split view.
 const DIVIDER_GRAY: f32 = 0.3;
 const DIVIDER_WIDTH: f32 = 1.5;
@@ -223,11 +226,24 @@ fn set_grid_shader(world: &mut World, functions: &str) {
         .expect("a UUID handle is always valid");
 }
 
-/// Draws the grid with `src/grid.wgsl`, which maps it through `f` on the GPU.
+/// Draws the grid with `src/grid.wgsl`, which maps it through `f` on the GPU:
+/// both panes of a split view in one draw, the first pane's segments first.
+/// See `GridSplit` in the shader.
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug, Default)]
 struct GridShader {
     #[uniform(0)]
-    params: GridParams,
+    first_pane: GridParams,
+    #[uniform(1)]
+    second_pane: GridParams,
+    #[uniform(2)]
+    split: GridSplit,
+}
+
+/// Must match `GridSplit` in `src/grid.wgsl`.
+#[derive(Clone, Copy, Debug, Default, ShaderType)]
+struct GridSplit {
+    /// How many instances draw the first pane; the rest draw the second.
+    first_segments: u32,
 }
 
 impl ShaderModel for GridShader {
@@ -445,13 +461,17 @@ struct Model {
     half_window: Vec2,
     /// Where the pane being worked in has its centre, in canvas points.
     pane_centre: Vec2,
-    /// The source grid in a pane on the left, its image in one on the right.
+    /// The source grid in one pane, its image in the other: side by side in
+    /// a wide window, one above the other in a tall one (see `stacked`).
     split: bool,
-    /// The left pane's view, as `position` and `pixels_per_unit` are the
-    /// right one's.
+    /// The panes were one above the other at the last update; `None` before
+    /// the first one.
+    was_stacked: Option<bool>,
+    /// The source pane's view, as `position` and `pixels_per_unit` are the
+    /// image pane's.
     source_position: DVec2,
     source_pixels_per_unit: f64,
-    /// Frame the grid in the left pane once the window size is known.
+    /// Frame the grid in the source pane once the window size is known.
     fit_source: bool,
     /// The pane the cursor works in.
     active: Pane,
@@ -476,7 +496,8 @@ struct Model {
 }
 
 /// Where the canvas shows the plane: the whole window, or in a split view
-/// the source grid on the left and its image on the right.
+/// the source grid on the left (or at the top) and its image on the right (or
+/// at the bottom).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pane {
     Whole,
@@ -965,16 +986,23 @@ impl Model {
         }
     }
 
+    /// A split view stacks its panes, source on top, in a window taller than
+    /// wide, such as a phone held upright; otherwise they sit side by side.
+    fn stacked(&self) -> bool {
+        self.half_window.y > self.half_window.x
+    }
+
     /// The pane at `cursor`, in canvas points of the whole window.
     fn pane_at(&self, cursor: Vec2) -> Pane {
-        match (self.split, cursor.x < 0.0) {
+        let first = if self.stacked() { cursor.y > 0.0 } else { cursor.x < 0.0 };
+        match (self.split, first) {
             (false, _) => Pane::Whole,
             (true, true) => Pane::Source,
             (true, false) => Pane::Image,
         }
     }
 
-    /// The pane that shows the image: the right one, or the whole window.
+    /// The pane that shows the image: the second one, or the whole window.
     fn image_pane(&self) -> Pane {
         if self.split { Pane::Image } else { Pane::Whole }
     }
@@ -982,11 +1010,16 @@ impl Model {
     /// The centre and half size of `pane`, in canvas points.
     fn pane_frame(&self, pane: Pane) -> (Vec2, Vec2) {
         let half = self.half_window;
-        let side = vec2(half.x / 2.0, half.y);
+        // From the window's centre to the source pane's.
+        let (side, to_source) = if self.stacked() {
+            (vec2(half.x, half.y / 2.0), vec2(0.0, half.y / 2.0))
+        } else {
+            (vec2(half.x / 2.0, half.y), vec2(-half.x / 2.0, 0.0))
+        };
         match pane {
             Pane::Whole => (Vec2::ZERO, half),
-            Pane::Source => (vec2(-side.x, 0.0), side),
-            Pane::Image => (vec2(side.x, 0.0), side),
+            Pane::Source => (to_source, side),
+            Pane::Image => (-to_source, side),
         }
     }
 
@@ -1242,6 +1275,7 @@ fn new_model(window: Entity, fragment: String) -> Model {
         half_window: vec2(600.0, 400.0),
         pane_centre: Vec2::ZERO,
         split: false,
+        was_stacked: None,
         source_position: DVec2::ZERO,
         source_pixels_per_unit: DEFAULT_PIXELS_PER_UNIT,
         fit_source: false,
@@ -1309,6 +1343,12 @@ fn update(app: &App, model: &mut Model) {
     let window = app.window_rect();
     model.half_window = 0.5 * vec2(window.w(), window.h());
     model.half_view = model.half_window;
+    // Turned between portrait and landscape: the source pane changed shape.
+    let stacked = model.stacked();
+    if model.split && model.was_stacked.is_some_and(|was| was != stacked) {
+        model.fit_source = true;
+    }
+    model.was_stacked = Some(stacked);
     if let Some(recording) = RECORDING.get() {
         show_frame(model, recording);
     }
@@ -1864,7 +1904,7 @@ fn controls(ui: &mut egui::Ui, model: &mut Model) {
     if ui.checkbox(&mut split, "Split view").changed() {
         model.set_split(split);
     }
-    hint(ui, "source grid left, image right: V");
+    hint(ui, "the source grid next to its image: V");
     ui.horizontal(|ui| {
         ui.label("Homotopy");
         let mut playing = model.morph != Morph::Off;
@@ -2276,16 +2316,27 @@ fn view(app: &App, model: &Model) {
     draw.background().srgb(0.02, 0.02, 0.02);
     for pane in &model.drawn {
         plane_grid(&draw, pane);
-        if let Some((params, segments)) = pane.grid {
-            // One quad, drawn once per segment; the shader places its corners.
-            let grid = draw.shader_model(GridShader { params });
-            let quad = grid.mesh().indexed([Vec3::ZERO; 4], [0, 1, 2, 2, 1, 3]);
-            grid.instanced().primitive(quad).range(0..segments);
-        }
+    }
+    // Every pane's mapped grid in a single draw: with a draw per pane, Safari
+    // on the iPhone left the image pane empty.
+    let mut grids = model.drawn.iter().filter_map(|pane| pane.grid);
+    if let Some((first_pane, first_segments)) = grids.next() {
+        let (second_pane, second_segments) = grids.next().unwrap_or((first_pane, 0));
+        debug_assert!(grids.next().is_none(), "at most two panes");
+        let shader = GridShader {
+            first_pane,
+            second_pane,
+            split: GridSplit { first_segments },
+        };
+        // One quad, drawn once per segment; the shader places its corners.
+        let grid = draw.shader_model(shader);
+        let quad = grid.mesh().indexed([Vec3::ZERO; 4], [0, 1, 2, 2, 1, 3]);
+        grid.instanced().primitive(quad).range(0..first_segments + second_segments);
     }
     if model.split {
-        let top = model.half_window.y;
-        let divider = draw.line().start(vec2(0.0, -top)).end(vec2(0.0, top));
+        let half = model.half_window;
+        let end = if model.stacked() { vec2(half.x, 0.0) } else { vec2(0.0, half.y) };
+        let divider = draw.line().start(-end).end(end);
         divider.weight(DIVIDER_WIDTH).srgb(DIVIDER_GRAY, DIVIDER_GRAY, DIVIDER_GRAY);
     }
 }
@@ -2492,8 +2543,8 @@ impl MathText {
 /// The point w under the cursor (`cursor`, canvas points) and the points z
 /// of the grid that landed there, with how much f stretches and turns near
 /// each: a card by the cursor, and dots at w and at each z, joined by lines.
-/// Names the panes of a split view: z on the left, and on the right the stage
-/// on screen applied to z, or w on the way between stages.
+/// Names the panes of a split view: z for the source, and for the image the
+/// stage on screen applied to z, or w on the way between stages.
 fn pane_titles(ctx: &egui::Context, model: &Model) {
     let image = match model.shown_stage() {
         _ if model.peek => "z".to_owned(),
@@ -2508,13 +2559,15 @@ fn pane_titles(ctx: &egui::Context, model: &Model) {
         let mut text = MathText::new(TITLE_SIZE);
         text.math(&title, TITLE_COLOR);
         let galley = painter.layout_job(text.job);
-        let at = corner + egui::vec2(-TITLE_MARGIN - galley.size().x, TITLE_MARGIN);
+        let top_right = (centre + half).abs_diff_eq(model.half_window, 0.5);
+        let below = if top_right { LINK_CLEARANCE } else { 0.0 };
+        let at = corner + egui::vec2(-TITLE_MARGIN - galley.size().x, TITLE_MARGIN + below);
         painter.galley(at, galley, TITLE_COLOR);
     }
 }
 
 /// In a split view, marks the cursor's point in the other pane as well: where
-/// a source point lands on the right, or on the left where the points come
+/// a source point lands in the image, or in the source where the points come
 /// from that land under the cursor.
 fn split_marks(ctx: &egui::Context, model: &mut Model) {
     let Some(at) = ctx.pointer_hover_pos() else {
@@ -2780,6 +2833,16 @@ mod tests {
         assert_eq!(model.pane_frame(Pane::Image), (vec2(400.0, 0.0), vec2(400.0, 400.0)));
         model.set_split(false);
         assert_eq!(model.pane_at(vec2(-1.0, 0.0)), Pane::Whole);
+    }
+
+    #[test]
+    fn a_tall_window_stacks_the_panes_source_on_top() {
+        let mut model = opened("split=1");
+        model.half_window = vec2(200.0, 400.0);
+        assert_eq!(model.pane_at(vec2(-1.0, 1.0)), Pane::Source);
+        assert_eq!(model.pane_at(vec2(1.0, -1.0)), Pane::Image);
+        assert_eq!(model.pane_frame(Pane::Source), (vec2(0.0, 200.0), vec2(200.0, 200.0)));
+        assert_eq!(model.pane_frame(Pane::Image), (vec2(0.0, -200.0), vec2(200.0, 200.0)));
     }
 
     /// The app showing a composition, paused.
