@@ -1,15 +1,15 @@
 use bevy::asset::{Assets, uuid_handle};
 use bevy::input::{ButtonInput, mouse::MouseScrollUnit, touch::TouchPhase};
 use bevy::platform::time::Instant;
-use conformal_visualizer::axes::Step;
-use conformal_visualizer::borders::{self, Border};
-use conformal_visualizer::examples::EXAMPLES;
-use conformal_visualizer::expr::{self, Function, Homotopy, ParseError};
-use conformal_visualizer::scene::{Coloring, DEFAULT_PIXELS_PER_UNIT, DEFAULT_RESOLUTION, Scene};
-use conformal_visualizer::patch::Patch;
-use conformal_visualizer::record::{self, Recording};
-use conformal_visualizer::route::{Mix, Path, Route};
-use conformal_visualizer::{COMPLEX_WGSL, GridLayout, clip_to_view, morph, readout};
+use winkeltreu::axes::Step;
+use winkeltreu::borders::{self, Border};
+use winkeltreu::examples::EXAMPLES;
+use winkeltreu::expr::{self, Function, Homotopy, ParseError};
+use winkeltreu::scene::{Coloring, DEFAULT_PIXELS_PER_UNIT, DEFAULT_RESOLUTION, Scene};
+use winkeltreu::patch::Patch;
+use winkeltreu::record::{self, Recording};
+use winkeltreu::route::{Mix, Path, Route};
+use winkeltreu::{COMPLEX_WGSL, GridLayout, clip_to_view, morph, readout};
 use nannou::prelude::render::ShaderModel;
 use nannou::prelude::*;
 use bevy::math::{DVec2, UVec3, dvec2, uvec3};
@@ -20,7 +20,7 @@ use std::time::Duration;
 /// Points per scroll "line" for mice that report wheel clicks instead of pixels.
 const POINTS_PER_LINE: f32 = 24.0;
 /// Finest grid the controls offer; below the library's hard cap
-/// (`conformal_visualizer::MAX_RESOLUTION`) to keep the line count sane.
+/// (`winkeltreu::MAX_RESOLUTION`) to keep the line count sane.
 const MAX_UI_RESOLUTION: f64 = 6.0;
 /// The grid edges stay within `[-DOMAIN_LIMIT, DOMAIN_LIMIT]`. Not a limit
 /// anyone should meet: it only keeps the arithmetic finite, and f32 has long
@@ -275,7 +275,7 @@ struct GridParams {
     pane_centre: Vec2,
 }
 
-/// The page URL, which carries the scene (see `conformal_visualizer::scene`).
+/// The page URL, which carries the scene (see `winkeltreu::scene`).
 #[cfg(target_arch = "wasm32")]
 mod link {
     /// The fragment of the page URL, without `#`.
@@ -341,7 +341,7 @@ fn with_fragment(page: &str, fragment: &str) -> String {
     }
 }
 
-/// The animation along the homotopy and back (see `conformal_visualizer::morph`).
+/// The animation along the homotopy and back (see `winkeltreu::morph`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Morph {
     Off,
@@ -1172,7 +1172,7 @@ fn model(app: &App) -> Model {
     let window = app
         .new_window()
         .primary()
-        .title("Conformal Map Visualizer");
+        .title("Winkeltreu");
     // On the web the page's CSS sizes the canvas to the viewport.
     #[cfg(not(target_arch = "wasm32"))]
     let window = match RECORDING.get() {
@@ -1352,7 +1352,7 @@ fn update(app: &App, model: &mut Model) {
     let panel = if !show_panel {
         None
     } else {
-        egui::Window::new("Conformal Map")
+        egui::Window::new("Winkeltreu")
         // egui remembers a window's size by id; closed it should shrink to the header.
         .id(egui::Id::new(("control window", open)))
         .title_bar(false)
@@ -1819,7 +1819,7 @@ fn panel_header(ui: &mut egui::Ui, open: bool) -> egui::Response {
     painter.text(
         egui::pos2(rect.left() + 28.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        "Conformal Map",
+        "Winkeltreu",
         egui::FontId::proportional(18.0),
         color,
     );

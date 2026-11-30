@@ -1,12 +1,12 @@
 [package]
-name = "conformal-visualizer"
+name = "winkeltreu"
 version = "0.2.0"
 authors = ["Frederik Semmel <frederiksemmel@gmail.com>"]
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [[bin]]
-name = "conformal-visualizer"
+name = "winkeltreu"
 path = "src/main.rs"
 
 [dependencies]

@@ -52,15 +52,15 @@ let
     };
   };
 
-  conformal-visualizer = pkgs.symlinkJoin {
-    name = "conformal-visualizer-${unwrapped.version}";
+  winkeltreu = pkgs.symlinkJoin {
+    name = "winkeltreu-${unwrapped.version}";
     paths = [ unwrapped ];
     nativeBuildInputs = [ pkgs.makeWrapper ];
     postBuild = ''
-      wrapProgram $out/bin/conformal-visualizer \
+      wrapProgram $out/bin/winkeltreu \
         --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs}
     '';
-    meta.mainProgram = "conformal-visualizer";
+    meta.mainProgram = "winkeltreu";
   };
 
   # Where `devenv up` serves the fast web build (see processes below).
@@ -92,7 +92,7 @@ in
     export CARGO_BUILD_JOBS=$(( $(nproc) * 9 / 10 > 0 ? $(nproc) * 9 / 10 : 1 ))
   '';
 
-  outputs = { inherit conformal-visualizer; };
+  outputs = { inherit winkeltreu; };
 
   scripts.build-web.exec = ''
     "$DEVENV_ROOT/web/build.sh"
@@ -126,7 +126,7 @@ in
 
   scripts.build-remote.exec = ''
     # -j 0: no local build slots, so every derivation goes to nixbuild.net
-    devenv build -j 0 outputs.conformal-visualizer "$@"
+    devenv build -j 0 outputs.winkeltreu "$@"
   '';
 
   enterTest = ''

@@ -25,8 +25,7 @@ target/debug/examples/icon "$tmp/logo.png" 560 4 0.98 '#ex=power&res=3&color=pha
 text() {  # out, font, size, color, text
   magick -background none -fill "$4" -font "$2" -pointsize "$3" label:"$5" "$1"
 }
-text "$tmp/title1.png" "$main" 84 "$white" 'Conformal Map'
-text "$tmp/title2.png" "$main" 84 "$white" 'Visualizer'
+text "$tmp/title.png" "$main" 96 "$white" 'Winkeltreu'
 # "Type any f(z) and watch the plane bend.", with f and z in math italic.
 text "$tmp/t1.png" "$main" 34 "$white" 'Type any '
 text "$tmp/t2.png" "$math" 34 "$white" 'f'
@@ -42,8 +41,7 @@ text "$tmp/url.png" "$main" 28 "$accent" 'frederiksemmel.github.io/holomorphic-v
 magick -size 1280x640 xc:black \
   "$tmp/logo.png" -gravity east -geometry +0+0 -composite \
   -gravity northwest \
-  "$tmp/title1.png" -geometry +72+118 -composite \
-  "$tmp/title2.png" -geometry +72+212 -composite \
+  "$tmp/title.png" -geometry +70+150 -composite \
   "$tmp/tagline.png" -geometry +74+334 -composite \
   "$tmp/sub1.png" -geometry +74+392 -composite \
   "$tmp/sub2.png" -geometry +74+430 -composite \

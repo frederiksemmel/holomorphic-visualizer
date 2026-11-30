@@ -11,7 +11,7 @@
 
 use std::{env, f64::consts::TAU, fs::File, io::BufWriter};
 
-use conformal_visualizer::{GridLayout, expr, scene::{Coloring, Scene}};
+use winkeltreu::{GridLayout, expr, scene::{Coloring, Scene}};
 use num::Complex;
 
 /// Points across the picture.

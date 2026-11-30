@@ -8,12 +8,12 @@ cd "$(dirname "$0")/.."
 
 out=web/dist
 profile="${WEB_PROFILE:-web}"
-cargo build --profile "$profile" --target wasm32-unknown-unknown --bin conformal-visualizer
+cargo build --profile "$profile" --target wasm32-unknown-unknown --bin winkeltreu
 
 rm -rf "$out"
 mkdir -p "$out"
 wasm-bindgen --target web --no-typescript --out-dir "$out" --out-name app \
-  "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/$profile/conformal-visualizer.wasm"
+  "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/$profile/winkeltreu.wasm"
 if [ "$profile" = web ] && command -v wasm-opt >/dev/null; then
   # Features come from the target_features section that rustc emits.
   wasm-opt -Oz --strip-debug --strip-producers -o "$out/app_bg.wasm" "$out/app_bg.wasm"
