@@ -173,7 +173,7 @@ serve-web    # build it and serve it on http://127.0.0.1:8080
 
 To try changes in the browser, run `devenv up`. It rebuilds the fast `web-dev`
 profile whenever a source file changes and serves it through Tailscale funnel
-on https://beast.cuscus-exponential.ts.net:10000/ until you stop it. Reload the
+on port 10000 of your machine's Tailscale address until you stop it. Reload the
 page once `web-build` has finished.
 
 The release build optimizes the whole program as one unit and then runs
