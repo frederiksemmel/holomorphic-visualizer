@@ -144,7 +144,7 @@ const MATH_FONT: &str = "math";
 const MATH_ITALIC_FONT: &str = "math italic";
 /// Where the browser version lives; links copied in the desktop app point there.
 #[cfg(not(target_arch = "wasm32"))]
-const WEB_URL: &str = "https://frederiksemmel.github.io/holomorphic-visualizer/";
+const WEB_URL: &str = "https://frederiksemmel.github.io/winkeltreu/";
 
 const GRID_SHADER: Handle<Shader> = uuid_handle!("b69f3f88-de67-4239-b652-1b805606f44f");
 

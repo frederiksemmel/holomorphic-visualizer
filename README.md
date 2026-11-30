@@ -4,7 +4,7 @@
 
 # Winkeltreu
 
-**[Open it in your browser →](https://frederiksemmel.github.io/holomorphic-visualizer/)**
+**[Open it in your browser →](https://frederiksemmel.github.io/winkeltreu/)**
 or [run it on your computer](#run-it-locally) as a desktop app.
 
 ![A grid bending under a Möbius transformation into a flower-shaped hole around its pole, and back](web/preview.gif)
@@ -17,9 +17,9 @@ like sin(cos(p · z)) apart and watch it built up one layer at a time.
 
 The URL always holds what you're looking at, so you can share a view by
 sharing the link (there's also a **Copy link** button). For example:
-[Escher's Print Gallery](https://frederiksemmel.github.io/holomorphic-visualizer/#ex=escher),
-[exp(1/z) near its essential singularity](https://frederiksemmel.github.io/holomorphic-visualizer/#f=exp%281/z%29&grid=-1,1,-1,1&res=4&color=source&view=0,0,300),
-[the Joukowski map stretching a disk](https://frederiksemmel.github.io/holomorphic-visualizer/#ex=joukowski&color=stretch).
+[Escher's Print Gallery](https://frederiksemmel.github.io/winkeltreu/#ex=escher),
+[exp(1/z) near its essential singularity](https://frederiksemmel.github.io/winkeltreu/#f=exp%281/z%29&grid=-1,1,-1,1&res=4&color=source&view=0,0,300),
+[the Joukowski map stretching a disk](https://frederiksemmel.github.io/winkeltreu/#ex=joukowski&color=stretch).
 
 It needs WebGPU: Chrome or Edge, Safari 26+, or Firefox 141+ on Windows. On
 Linux, Chrome needs `chrome://flags/#enable-unsafe-webgpu`. Without it, run
@@ -34,8 +34,8 @@ libraries Bevy builds against (see
 and fontconfig. Then:
 
 ```sh
-git clone https://github.com/frederiksemmel/holomorphic-visualizer
-cd holomorphic-visualizer
+git clone https://github.com/frederiksemmel/winkeltreu
+cd winkeltreu
 cargo run --release
 ```
 
