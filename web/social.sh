@@ -36,7 +36,7 @@ magick "$tmp"/t1.png "$tmp"/t2.png "$tmp"/t3.png "$tmp"/t4.png "$tmp"/t5.png \
   -background none -gravity south +append "$tmp/tagline.png"
 text "$tmp/sub1.png" "$main" 28 "$grey" 'Live on the GPU, in your browser'
 text "$tmp/sub2.png" "$main" 28 "$grey" 'or on your desktop.'
-text "$tmp/url.png" "$main" 28 "$accent" 'frederiksemmel.github.io/holomorphic-visualizer'
+text "$tmp/url.png" "$main" 28 "$accent" 'frederiksemmel.github.io/winkeltreu'
 
 magick -size 1280x640 xc:black \
   "$tmp/logo.png" -gravity east -geometry +0+0 -composite \
